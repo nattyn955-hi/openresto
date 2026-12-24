@@ -67,7 +67,7 @@ export type DateExceptionType = "closed" | "specialHours" | "walkInOnly";
  * One date that departs from the weekly schedule: closed (no service), special hours (its own
  * open/close and last booking, replacing the weekly hours and opening the date even on a closed
  * weekday) or walk-in only (open on the weekly hours, no online bookings). `open`, `close` and
- * `lastBooking` are set for `specialHours` only.
+ * `lastBooking` are set for `specialHours` only; split special hours use `periods` instead.
  */
 export interface DateExceptionDto {
   /** Local calendar date, "YYYY-MM-DD". */
@@ -76,6 +76,11 @@ export interface DateExceptionDto {
   open?: string | null;
   close?: string | null;
   lastBooking?: string | null;
+  /**
+   * Split opening periods for a `specialHours` date, each with its own last-booking cut-off.
+   * Null/omitted is the legacy single-window form described by `open`, `close` and `lastBooking`.
+   */
+  periods?: ServicePeriodDto[] | null;
 }
 
 /** A party of `minSeats` or more holds its table for `minutes`, up to the next rule. */
@@ -84,16 +89,44 @@ export interface TurnTimeDto {
   minutes: number;
 }
 
+/** One opening window inside a service day, with its own online last-seating cutoff. */
+export interface ServicePeriodDto {
+  open?: string | null;
+  close?: string | null;
+  /**
+   * Latest start ("HH:mm") a guest may book online inside this period, inside its own window.
+   * Null means bookings run up to `close`; guests still see the real closing time.
+   */
+  lastBooking?: string | null;
+}
+
 export interface DayHoursDto {
   /** ISO 8601 day number: 1=Monday … 7=Sunday. */
   day: number;
-  open: string;
-  close: string;
+  /**
+   * Legacy single-window opening time. Responses always include it (the first period's opening
+   * on a split day); requests may send it instead of `periods`. Null on a split day that sends
+   * `periods` only.
+   */
+  open?: string | null;
+  /**
+   * Legacy single-window closing time. Responses always include it (the first period's closing
+   * on a split day); requests may send it instead of `periods`. Null on a split day that sends
+   * `periods` only.
+   */
+  close?: string | null;
   /**
    * Latest start ("HH:mm") a guest may book online that day, inside the day's own window.
    * Absent or null means bookings run up to `close`; the hours shown to guests are unchanged.
+   * On a split day this mirrors the first period for legacy clients; use `periods` for every
+   * period's cutoff.
    */
   lastBooking?: string | null;
+  /**
+   * Split opening periods for a day. Omitted/null on single-period days (which use `open`,
+   * `close` and `lastBooking`).
+   */
+  periods?: ServicePeriodDto[] | null;
 }
 
 /**
