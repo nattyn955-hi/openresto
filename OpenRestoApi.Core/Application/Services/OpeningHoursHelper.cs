@@ -45,6 +45,14 @@ public static class OpeningHoursHelper
     /// <seealso>OpeningHoursHelperTests.ApplyOpenHours_KeepsTheWeekCustom_WhenOnlyTheLastBookingDiffers</seealso>
     public static void ApplyOpenHours(Restaurant restaurant, List<DayHoursDto> openHours)
     {
+        if (OpeningHours.HasSplitHours(restaurant))
+        {
+            throw new ValidationException("This location has split opening hours. Update it with opening periods so the split days are preserved.")
+            {
+                Code = ErrorCodes.RestaurantSplitHoursRequirePeriods
+            };
+        }
+
         if (openHours.Count == 0)
         {
             restaurant.OpenHoursJson = null;
@@ -64,19 +72,20 @@ public static class OpeningHoursHelper
                 throw new ValidationException($"OpenHours contains more than one entry for day {entry.Day}.") { Code = ErrorCodes.RestaurantOpenHoursDuplicateDay, Args = new Dictionary<string, object> { ["day"] = entry.Day } };
             }
 
-            if (!OpeningHours.TryParseTime(entry.Open, out int openH, out int openM)
-                || !OpeningHours.TryParseTime(entry.Close, out int closeH, out int closeM))
-            {
-                throw new ValidationException("OpenHours times must be valid HH:mm values (00:00–23:59).") { Code = ErrorCodes.RestaurantOpenHoursTimeInvalid };
-            }
-
-            string open = FormatTime(openH, openM);
-            string close = FormatTime(closeH, closeM);
+            OpeningHours.ServicePeriod period = ServicePeriodsHelper.Normalize(
+            [
+                new OpeningHours.ServicePeriod
+                {
+                    Open = entry.Open,
+                    Close = entry.Close,
+                    LastBooking = entry.LastBooking
+                }
+            ])[0];
             byDay[entry.Day] = new OpeningHours.DayHours
             {
-                Open = open,
-                Close = close,
-                LastBooking = NormalizeLastBooking(open, close, entry.LastBooking),
+                Open = period.Open,
+                Close = period.Close,
+                LastBooking = period.LastBooking,
             };
         }
 
@@ -95,6 +104,15 @@ public static class OpeningHoursHelper
                 };
             }
         }
+
+        ServicePeriodsHelper.ValidateNoCrossDayOverlap(
+            byDay.ToDictionary(
+                kv => kv.Key,
+                kv => new List<OpeningHours.ServicePeriod>
+                {
+                    new() { Open = kv.Value.Open, Close = kv.Value.Close, LastBooking = kv.Value.LastBooking }
+                }),
+            day => ServiceWindowHelper.IsOpenOnWeekday(restaurant, day));
 
         OpeningHours.DayHours first = byDay[1];
         bool uniform = byDay.Values.All(h => h.Open == first.Open && h.Close == first.Close && h.LastBooking == first.LastBooking);

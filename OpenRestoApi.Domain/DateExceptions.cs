@@ -45,6 +45,11 @@ public class DateException
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastBooking { get; set; }
 
+    /// <summary>Split special-hours windows. Null is the legacy single-window form.</summary>
+    [JsonPropertyName("periods")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<OpeningHours.ServicePeriod>? Periods { get; set; }
+
     [JsonIgnore]
     public DateExceptionType? Kind => DateExceptions.ParseType(Type);
 
@@ -135,4 +140,50 @@ public static class DateExceptions
         DateOnly date = DateOnly.FromDateTime(localDate);
         return Parse(restaurant.DateExceptionsJson).FirstOrDefault(e => e.LocalDate == date);
     }
+
+    /// <summary>
+    /// The special-hours opening periods, read from either the legacy pair or the
+    /// <c>periods</c> form. Null when the exception has no usable hours.
+    /// </summary>
+    public static List<OpeningHours.ServicePeriod>? GetPeriods(DateException exception)
+    {
+        if (exception.Kind != DateExceptionType.SpecialHours)
+        {
+            return null;
+        }
+
+        if (exception.Periods is { Count: > 0 })
+        {
+            List<OpeningHours.ServicePeriod> periods = exception.Periods
+                .Where(p => p != null && OpeningHours.IsValidTime(p.Open) && OpeningHours.IsValidTime(p.Close))
+                .Select(p => new OpeningHours.ServicePeriod
+                {
+                    Open = p.Open,
+                    Close = p.Close,
+                    LastBooking = p.LastBooking
+                })
+                .ToList();
+            return periods.Count == exception.Periods.Count ? periods : null;
+        }
+
+        return OpeningHours.IsValidTime(exception.Open) && OpeningHours.IsValidTime(exception.Close)
+            ? [new OpeningHours.ServicePeriod
+            {
+                Open = exception.Open!,
+                Close = exception.Close!,
+                LastBooking = exception.LastBooking
+            }]
+            : null;
+    }
+
+    /// <summary>
+    /// Whether any stored special-hours exception uses more than one opening period, optionally
+    /// ignoring dates before <paramref name="fromDate"/> (which the next save prunes anyway).
+    /// </summary>
+    public static bool HasSplitSpecialHours(Restaurant restaurant, DateOnly? fromDate = null)
+        => Parse(restaurant.DateExceptionsJson)
+            .Any(e => e.Kind == DateExceptionType.SpecialHours
+                && e.LocalDate is DateOnly date
+                && (fromDate == null || date >= fromDate)
+                && e.Periods is { Count: > 1 });
 }

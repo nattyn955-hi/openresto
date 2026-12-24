@@ -37,6 +37,14 @@ public static class DateExceptionsHelper
     public static void Apply(Restaurant restaurant, List<DateExceptionDto> exceptions, DateTime nowUtc)
     {
         DateOnly today = DateOnly.FromDateTime(TimeZoneHelper.ConvertUtcToLocal(nowUtc, restaurant.Timezone));
+        if (DateExceptions.HasSplitSpecialHours(restaurant, today))
+        {
+            throw new ValidationException("This location has split special hours. Update it with opening periods so the split days are preserved.")
+            {
+                Code = ErrorCodes.RestaurantSplitHoursRequirePeriods
+            };
+        }
+
         var byDate = new SortedDictionary<DateOnly, DateException>();
 
         foreach (DateExceptionDto entry in exceptions)
@@ -71,8 +79,8 @@ public static class DateExceptionsHelper
 
     private static DateException SpecialHours(DateOnly date, DateExceptionDto entry)
     {
-        if (!OpeningHours.TryParseTime(entry.Open, out int openH, out int openM)
-            || !OpeningHours.TryParseTime(entry.Close, out int closeH, out int closeM))
+        if (!OpeningHours.TryParseTime(entry.Open, out _, out _)
+            || !OpeningHours.TryParseTime(entry.Close, out _, out _))
         {
             throw new ValidationException($"Special hours on {entry.Date} need an opening and a closing time as HH:mm.")
             {
@@ -81,15 +89,22 @@ public static class DateExceptionsHelper
             };
         }
 
-        string open = OpeningHoursHelper.FormatTime(openH, openM);
-        string close = OpeningHoursHelper.FormatTime(closeH, closeM);
+        OpeningHours.ServicePeriod period = ServicePeriodsHelper.Normalize(
+        [
+            new OpeningHours.ServicePeriod
+            {
+                Open = entry.Open!,
+                Close = entry.Close!,
+                LastBooking = entry.LastBooking
+            }
+        ])[0];
         return new DateException
         {
             Date = DateExceptions.FormatDate(date),
             Type = DateExceptions.SpecialHoursType,
-            Open = open,
-            Close = close,
-            LastBooking = OpeningHoursHelper.NormalizeLastBooking(open, close, entry.LastBooking),
+            Open = period.Open,
+            Close = period.Close,
+            LastBooking = period.LastBooking,
         };
     }
 }

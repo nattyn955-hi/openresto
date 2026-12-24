@@ -104,6 +104,10 @@ public static class ErrorCodes
     public const string RestaurantOpenHoursDayInvalid = "restaurant.open_hours_day_invalid";
     public const string RestaurantOpenHoursDuplicateDay = "restaurant.open_hours_duplicate_day";
     public const string RestaurantOpenHoursTimeInvalid = "restaurant.open_hours_time_invalid";
+    public const string RestaurantOpenHoursPeriodsRequired = "restaurant.open_hours_periods_required";
+    public const string RestaurantOpenHoursPeriodsOverlap = "restaurant.open_hours_periods_overlap";
+    public const string RestaurantOpenHoursOvernightNotLast = "restaurant.open_hours_overnight_not_last";
+    public const string RestaurantOpenHoursAllDayWithOthers = "restaurant.open_hours_all_day_with_others";
     public const string RestaurantLastBookingOutsideHours = "restaurant.last_booking_outside_hours";
     public const string RestaurantSectionIdsMismatch = "restaurant.section_ids_mismatch";
     public const string SectionTableIdsMismatch = "section.table_ids_mismatch";
@@ -116,6 +120,7 @@ public static class ErrorCodes
     public const string RestaurantDateExceptionDuplicateDate = "restaurant.date_exception_duplicate_date";
     public const string RestaurantDateExceptionTypeInvalid = "restaurant.date_exception_type_invalid";
     public const string RestaurantDateExceptionHoursRequired = "restaurant.date_exception_hours_required";
+    public const string RestaurantSplitHoursRequirePeriods = "restaurant.split_hours_require_periods";
     public const string RestaurantBookingHorizonInvalid = "restaurant.booking_horizon_invalid";
     public const string RestaurantBookingNoticeInvalid = "restaurant.booking_notice_invalid";
     public const string RestaurantOnlinePartySizeInvalid = "restaurant.online_party_size_invalid";

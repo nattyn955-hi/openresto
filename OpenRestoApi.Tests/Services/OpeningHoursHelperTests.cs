@@ -462,4 +462,67 @@ public class OpeningHoursHelperTests
         Assert.Equal(ErrorCodes.RestaurantLastBookingOutsideHours, ex.Code);
         Assert.Null(r.LastBookingTime);
     }
+
+    // ── Split-period storage adapter ─────────────────────────────────────────
+
+    [Fact]
+    public void GetPeriodsForDay_ReadsTheLegacyPairAsOnePeriod()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"open":"11:00","close":"23:00","lastBooking":"21:00"}}""");
+
+        List<OpenRestoApi.Core.Domain.OpeningHours.ServicePeriod> periods = OpenRestoApi.Core.Domain.OpeningHours.GetPeriodsForDay(r, 6);
+
+        Assert.Single(periods);
+        Assert.Equal("11:00", periods[0].Open);
+        Assert.Equal("23:00", periods[0].Close);
+        Assert.Equal("21:00", periods[0].LastBooking);
+    }
+
+    [Fact]
+    public void GetPeriodsForDay_ReadsSplitPeriodsAndTheirOwnCutoffs()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:30"},{"open":"18:00","close":"02:00","lastBooking":"01:00"}]}}""");
+
+        List<OpenRestoApi.Core.Domain.OpeningHours.ServicePeriod> periods = OpenRestoApi.Core.Domain.OpeningHours.GetPeriodsForDay(r, 6);
+
+        Assert.Equal(2, periods.Count);
+        Assert.Equal(["11:00", "18:00"], periods.Select(p => p.Open));
+        Assert.Equal(["14:30", "01:00"], periods.Select(p => p.LastBooking));
+    }
+
+    [Fact]
+    public void GetPeriodsForDay_DoesNotApplyRestaurantLastBookingAcrossSplitPeriods()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"23:00"}]}}""");
+        r.LastBookingTime = "21:00";
+
+        List<OpenRestoApi.Core.Domain.OpeningHours.ServicePeriod> periods = OpenRestoApi.Core.Domain.OpeningHours.GetPeriodsForDay(r, 6);
+
+        Assert.All(periods, p => Assert.Null(p.LastBooking));
+    }
+
+    [Fact]
+    public void GetPeriodsForDay_FallsBackToUniformHoursWhenPeriodsAreMalformed()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"periods":[{"open":"25:00","close":"15:00"}]}}""");
+
+        List<OpenRestoApi.Core.Domain.OpeningHours.ServicePeriod> periods = OpenRestoApi.Core.Domain.OpeningHours.GetPeriodsForDay(r, 6);
+
+        Assert.Single(periods);
+        Assert.Equal("09:00", periods[0].Open);
+        Assert.Equal("22:00", periods[0].Close);
+    }
+
+    [Fact]
+    public void LegacySave_RejectsReplacingStoredSplitHours()
+    {
+        const string stored = """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"23:00"}]}}""";
+        Restaurant r = MakeRestaurant(stored);
+        var legacy = new List<DayHoursDto> { new() { Day = 6, Open = "11:00", Close = "23:00" } };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => OpeningHoursHelper.ApplyOpenHours(r, legacy));
+
+        Assert.Equal(ErrorCodes.RestaurantSplitHoursRequirePeriods, ex.Code);
+        Assert.Equal(stored, r.OpenHoursJson);
+    }
 }

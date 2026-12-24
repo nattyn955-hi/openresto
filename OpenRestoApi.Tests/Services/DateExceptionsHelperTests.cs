@@ -119,6 +119,52 @@ public class DateExceptionsHelperTests
     }
 
     [Fact]
+    public void LegacySave_RejectsReplacingASplitSpecialHoursDate()
+    {
+        const string stored = """[{"date":"2026-12-31","type":"specialHours","periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"01:00"}]}]""";
+        Restaurant r = NewRestaurant();
+        r.DateExceptionsJson = stored;
+
+        ValidationException ex = Assert.Throws<ValidationException>(
+            () => DateExceptionsHelper.Apply(r, [Closed("2026-12-31")], Now));
+
+        Assert.Equal(ErrorCodes.RestaurantSplitHoursRequirePeriods, ex.Code);
+        Assert.Equal(stored, r.DateExceptionsJson);
+    }
+
+    [Fact]
+    public void LegacySave_AllowsPruningAPastSplitSpecialHoursDate()
+    {
+        Restaurant r = NewRestaurant();
+        r.DateExceptionsJson = """[{"date":"2026-01-01","type":"specialHours","periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"01:00"}]}]""";
+
+        DateExceptionsHelper.Apply(r, [], Now);
+
+        Assert.Null(r.DateExceptionsJson);
+    }
+
+    [Fact]
+    public void GetPeriods_ReadsSplitSpecialHours()
+    {
+        var exception = new DateException
+        {
+            Date = "2026-12-31",
+            Type = "specialHours",
+            Periods =
+            [
+                new() { Open = "11:00", Close = "15:00", LastBooking = "14:30" },
+                new() { Open = "18:00", Close = "01:00", LastBooking = "23:00" }
+            ]
+        };
+
+        List<OpeningHours.ServicePeriod>? periods = DateExceptions.GetPeriods(exception);
+
+        Assert.NotNull(periods);
+        Assert.Equal(2, periods.Count);
+        Assert.Equal("23:00", periods[1].LastBooking);
+    }
+
+    [Fact]
     public void Apply_AcceptsALastBookingInsideAnOvernightSpecialWindow()
     {
         Restaurant r = NewRestaurant();

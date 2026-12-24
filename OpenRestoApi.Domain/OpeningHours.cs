@@ -12,6 +12,20 @@ namespace OpenRestoApi.Core.Domain;
 /// </summary>
 public static class OpeningHours
 {
+    /// <summary>One opening window inside a service day, with its own online last-seating cutoff.</summary>
+    public class ServicePeriod
+    {
+        [JsonPropertyName("open")]
+        public string Open { get; set; } = OpeningHourDefaults.Open;
+
+        [JsonPropertyName("close")]
+        public string Close { get; set; } = OpeningHourDefaults.Close;
+
+        [JsonPropertyName("lastBooking")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LastBooking { get; set; }
+    }
+
     public class DayHours
     {
         [JsonPropertyName("open")]
@@ -27,6 +41,14 @@ public static class OpeningHours
         [JsonPropertyName("lastBooking")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LastBooking { get; set; }
+
+        /// <summary>
+        /// Split opening windows. Null is the legacy single-window form described by
+        /// <see cref="Open"/>, <see cref="Close"/> and <see cref="LastBooking"/>.
+        /// </summary>
+        [JsonPropertyName("periods")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ServicePeriod>? Periods { get; set; }
     }
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
@@ -36,16 +58,70 @@ public static class OpeningHours
 
     public static (string Open, string Close) GetHoursForDay(Restaurant restaurant, int isoDay)
     {
+        List<ServicePeriod> periods = GetPeriodsForDay(restaurant, isoDay);
+        return (periods[0].Open, periods[0].Close);
+    }
+
+    /// <summary>
+    /// The day's opening periods, read from either the legacy pair or the <c>periods</c> form.
+    /// The restaurant-wide last-booking value is a fallback for a single-period day only; it has
+    /// no unambiguous meaning across several windows.
+    /// </summary>
+    public static List<ServicePeriod> GetPeriodsForDay(Restaurant restaurant, int isoDay)
+    {
         Dictionary<int, DayHours>? overrides = Parse(restaurant.OpenHoursJson);
-        if (overrides != null
-            && overrides.TryGetValue(isoDay, out DayHours? hours)
-            && IsValidTime(hours.Open)
-            && IsValidTime(hours.Close))
+        if (overrides != null && overrides.TryGetValue(isoDay, out DayHours? hours))
         {
-            return (hours.Open, hours.Close);
+            if (TryReadPeriods(hours, out List<ServicePeriod> stored))
+            {
+                return ApplyRestaurantLastBooking(restaurant, stored);
+            }
         }
 
-        return (restaurant.OpenTime, restaurant.CloseTime);
+        var fallback = new ServicePeriod
+        {
+            Open = restaurant.OpenTime,
+            Close = restaurant.CloseTime,
+            LastBooking = IsValidTime(restaurant.LastBookingTime) ? restaurant.LastBookingTime : null
+        };
+        return [fallback];
+    }
+
+    /// <summary>Whether any stored weekday uses more than one opening period.</summary>
+    public static bool HasSplitHours(Restaurant restaurant)
+        => Parse(restaurant.OpenHoursJson)?.Values.Any(d => d.Periods is { Count: > 1 }) == true;
+
+    private static List<ServicePeriod> ApplyRestaurantLastBooking(Restaurant restaurant, List<ServicePeriod> periods)
+    {
+        if (periods.Count == 1
+            && !IsValidTime(periods[0].LastBooking)
+            && IsValidTime(restaurant.LastBookingTime))
+        {
+            periods[0].LastBooking = restaurant.LastBookingTime;
+        }
+
+        return periods;
+    }
+
+    private static bool TryReadPeriods(DayHours hours, out List<ServicePeriod> periods)
+    {
+        if (hours.Periods is { Count: > 0 })
+        {
+            periods = hours.Periods
+                .Where(p => p != null && IsValidTime(p.Open) && IsValidTime(p.Close))
+                .Select(p => new ServicePeriod { Open = p.Open, Close = p.Close, LastBooking = p.LastBooking })
+                .ToList();
+            return periods.Count == hours.Periods.Count;
+        }
+
+        if (IsValidTime(hours.Open) && IsValidTime(hours.Close))
+        {
+            periods = [new ServicePeriod { Open = hours.Open, Close = hours.Close, LastBooking = hours.LastBooking }];
+            return true;
+        }
+
+        periods = [];
+        return false;
     }
 
     /// <summary>
@@ -59,15 +135,8 @@ public static class OpeningHours
     /// <seealso>OpeningHoursHelperTests.GetLastBookingForDay_IsNullWhenNothingIsSet</seealso>
     public static string? GetLastBookingForDay(Restaurant restaurant, int isoDay)
     {
-        Dictionary<int, DayHours>? overrides = Parse(restaurant.OpenHoursJson);
-        if (overrides != null
-            && overrides.TryGetValue(isoDay, out DayHours? hours)
-            && IsValidTime(hours.LastBooking))
-        {
-            return hours.LastBooking;
-        }
-
-        return IsValidTime(restaurant.LastBookingTime) ? restaurant.LastBookingTime : null;
+        List<ServicePeriod> periods = GetPeriodsForDay(restaurant, isoDay);
+        return IsValidTime(periods[0].LastBooking) ? periods[0].LastBooking : null;
     }
 
     public static Dictionary<int, DayHours>? Parse(string? json)
