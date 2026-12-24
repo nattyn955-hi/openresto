@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using OpenRestoApi.Core.Application.Utilities;
 using OpenRestoApi.Core.Domain;
 
@@ -152,7 +153,8 @@ public class PauseResponse
 
 /// <summary>
 /// One date that departs from the weekly schedule. <see cref="Open"/>, <see cref="Close"/> and
-/// <see cref="LastBooking"/> are read for <c>specialHours</c> only and must be set for it.
+/// <see cref="LastBooking"/> are read for <c>specialHours</c> only; split special hours use
+/// <see cref="Periods"/> instead.
 /// </summary>
 public class DateExceptionDto
 {
@@ -167,6 +169,14 @@ public class DateExceptionDto
 
     /// <summary>Latest start (HH:mm) for a special-hours date, inside its own window. Null runs up to <see cref="Close"/>.</summary>
     public string? LastBooking { get; set; }
+
+    /// <summary>
+    /// Split opening periods for a <c>specialHours</c> date, each with its own last-booking cut-off.
+    /// Null/omitted is the legacy single-window form described by <see cref="Open"/>, <see cref="Close"/>
+    /// and <see cref="LastBooking"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ServicePeriodDto>? Periods { get; set; }
 }
 
 public class ExtendRestaurantRequest
@@ -314,18 +324,50 @@ public class ReorderTablesRequest
     public List<int> TableIds { get; set; } = new();
 }
 
+/// <summary>One opening window inside a service day, with its own online last-seating cutoff.</summary>
+public class ServicePeriodDto
+{
+    public string? Open { get; set; }
+    public string? Close { get; set; }
+
+    /// <summary>
+    /// Latest start (HH:mm) for a new online booking inside this period. Null means bookings run
+    /// up to <see cref="Close"/>; guests still see the real closing time.
+    /// </summary>
+    public string? LastBooking { get; set; }
+}
+
 public class DayHoursDto
 {
     /// <summary>ISO 8601 day number: 1=Monday … 7=Sunday.</summary>
     public int Day { get; set; }
-    public string Open { get; set; } = OpeningHourDefaults.Open;
-    public string Close { get; set; } = OpeningHourDefaults.Close;
+
+    /// <summary>
+    /// Legacy single-window opening time. Responses always include it (the first period's opening
+    /// on a split day); requests may send it instead of <see cref="Periods"/>.
+    /// </summary>
+    public string? Open { get; set; }
+
+    /// <summary>
+    /// Legacy single-window closing time. Responses always include it (the first period's closing
+    /// on a split day); requests may send it instead of <see cref="Periods"/>.
+    /// </summary>
+    public string? Close { get; set; }
 
     /// <summary>
     /// Latest start (HH:mm) for a new online booking that day, inside the day's own window.
     /// Null means bookings run up to <see cref="Close"/>; guests still see the real closing time.
+    /// On a split day this mirrors the first period for legacy clients; use <see cref="Periods"/>
+    /// for every period's cutoff.
     /// </summary>
     public string? LastBooking { get; set; }
+
+    /// <summary>
+    /// Split opening periods for a day. Omitted/null on single-period days (which use
+    /// <see cref="Open"/>, <see cref="Close"/> and <see cref="LastBooking"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ServicePeriodDto>? Periods { get; set; }
 }
 
 /// <summary>A party of <see cref="MinSeats"/> or more holds its table for <see cref="Minutes"/>, up to the next rule.</summary>

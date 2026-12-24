@@ -20,13 +20,17 @@ public static class OpeningHoursHelper
         var week = new List<DayHoursDto>(7);
         for (int day = 1; day <= 7; day++)
         {
-            (string open, string close) = OpeningHours.GetHoursForDay(restaurant, day);
+            List<OpeningHours.ServicePeriod> periods = OpeningHours.GetPeriodsForDay(restaurant, day);
+            OpeningHours.ServicePeriod first = periods[0];
             week.Add(new DayHoursDto
             {
                 Day = day,
-                Open = open,
-                Close = close,
-                LastBooking = OpeningHours.GetLastBookingForDay(restaurant, day),
+                Open = first.Open,
+                Close = first.Close,
+                LastBooking = ValidLastBooking(first.LastBooking),
+                Periods = periods.Count > 1
+                    ? periods.Select(ToPeriodDto).ToList()
+                    : null,
             });
         }
 
@@ -35,17 +39,19 @@ public static class OpeningHoursHelper
 
     /// <summary>
     /// Validates and applies per-day hours from an update request. When every day
-    /// of the week ends up with the same hours, they collapse back into the uniform
+    /// of the week ends up with the same single-period hours, they collapse back into the uniform
     /// OpenTime/CloseTime pair (and <see cref="Restaurant.LastBookingTime"/>) and the JSON
     /// override column is cleared. Otherwise every day, last booking time included, lives in
     /// the JSON and the restaurant-wide last booking time is cleared, so one of the two
-    /// representations holds the whole week rather than each holding part of it.
+    /// representations holds the whole week rather than each holding part of it. Split days keep
+    /// their <c>periods</c> list and each period's own cutoff.
     /// </summary>
     /// <seealso>OpeningHoursHelperTests.ApplyOpenHours_CollapsesLastBookingIntoTheRestaurantWideValue_WhenUniform</seealso>
     /// <seealso>OpeningHoursHelperTests.ApplyOpenHours_KeepsTheWeekCustom_WhenOnlyTheLastBookingDiffers</seealso>
     public static void ApplyOpenHours(Restaurant restaurant, List<DayHoursDto> openHours)
     {
-        if (OpeningHours.HasSplitHours(restaurant))
+        bool payloadUsesPeriods = openHours.Any(e => e.Periods is not null);
+        if (OpeningHours.HasSplitHours(restaurant) && !payloadUsesPeriods)
         {
             throw new ValidationException("This location has split opening hours. Update it with opening periods so the split days are preserved.")
             {
@@ -72,21 +78,17 @@ public static class OpeningHoursHelper
                 throw new ValidationException($"OpenHours contains more than one entry for day {entry.Day}.") { Code = ErrorCodes.RestaurantOpenHoursDuplicateDay, Args = new Dictionary<string, object> { ["day"] = entry.Day } };
             }
 
-            OpeningHours.ServicePeriod period = ServicePeriodsHelper.Normalize(
-            [
-                new OpeningHours.ServicePeriod
-                {
-                    Open = entry.Open,
-                    Close = entry.Close,
-                    LastBooking = entry.LastBooking
-                }
-            ])[0];
-            byDay[entry.Day] = new OpeningHours.DayHours
+            if (entry.Periods is null
+                && OpeningHours.GetPeriodsForDay(restaurant, entry.Day).Count > 1)
             {
-                Open = period.Open,
-                Close = period.Close,
-                LastBooking = period.LastBooking,
-            };
+                throw new ValidationException("This location has split opening hours. Update it with opening periods so the split days are preserved.")
+                {
+                    Code = ErrorCodes.RestaurantSplitHoursRequirePeriods
+                };
+            }
+
+            List<OpeningHours.ServicePeriod> periods = ReadRequestPeriods(entry);
+            byDay[entry.Day] = ToStoredDayHours(periods);
         }
 
         // Fill any missing days with the currently-effective hours so a partial
@@ -95,29 +97,27 @@ public static class OpeningHoursHelper
         {
             if (!byDay.ContainsKey(day))
             {
-                (string open, string close) = OpeningHours.GetHoursForDay(restaurant, day);
-                byDay[day] = new OpeningHours.DayHours
-                {
-                    Open = open,
-                    Close = close,
-                    LastBooking = OpeningHours.GetLastBookingForDay(restaurant, day),
-                };
+                byDay[day] = ToStoredDayHours(OpeningHours.GetPeriodsForDay(restaurant, day));
             }
         }
 
         ServicePeriodsHelper.ValidateNoCrossDayOverlap(
-            byDay.ToDictionary(
-                kv => kv.Key,
-                kv => new List<OpeningHours.ServicePeriod>
-                {
-                    new() { Open = kv.Value.Open, Close = kv.Value.Close, LastBooking = kv.Value.LastBooking }
-                }),
+            byDay.ToDictionary(kv => kv.Key, kv => StoredPeriods(kv.Value)),
             day => ServiceWindowHelper.IsOpenOnWeekday(restaurant, day));
 
-        OpeningHours.DayHours first = byDay[1];
-        bool uniform = byDay.Values.All(h => h.Open == first.Open && h.Close == first.Close && h.LastBooking == first.LastBooking);
+        List<OpeningHours.ServicePeriod> firstPeriods = StoredPeriods(byDay[1]);
+        bool uniform = byDay.Values.All(h =>
+        {
+            List<OpeningHours.ServicePeriod> periods = StoredPeriods(h);
+            return periods.Count == 1
+                && firstPeriods.Count == 1
+                && periods[0].Open == firstPeriods[0].Open
+                && periods[0].Close == firstPeriods[0].Close
+                && periods[0].LastBooking == firstPeriods[0].LastBooking;
+        });
         if (uniform)
         {
+            OpeningHours.ServicePeriod first = firstPeriods[0];
             restaurant.OpenTime = first.Open;
             restaurant.CloseTime = first.Close;
             restaurant.LastBookingTime = first.LastBooking;
@@ -131,6 +131,96 @@ public static class OpeningHoursHelper
                     .ToDictionary(kv => kv.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), kv => kv.Value));
         }
     }
+
+    private static List<OpeningHours.ServicePeriod> ReadRequestPeriods(DayHoursDto entry)
+    {
+        if (entry.Periods is not null)
+        {
+            if (entry.Open is not null || entry.Close is not null || entry.LastBooking is not null)
+            {
+                throw new ValidationException("A day must use either opening periods or the legacy open/close pair, not both.")
+                {
+                    Code = ErrorCodes.RestaurantOpenHoursPeriodsRequired
+                };
+            }
+
+            return ServicePeriodsHelper.Normalize(
+                entry.Periods.Select(p => new OpeningHours.ServicePeriod
+                {
+                    Open = p.Open ?? "",
+                    Close = p.Close ?? "",
+                    LastBooking = p.LastBooking
+                }).ToList());
+        }
+
+        return ServicePeriodsHelper.Normalize(
+        [
+            new OpeningHours.ServicePeriod
+            {
+                Open = entry.Open ?? OpeningHourDefaults.Open,
+                Close = entry.Close ?? OpeningHourDefaults.Close,
+                LastBooking = entry.LastBooking
+            }
+        ]);
+    }
+
+    private static OpeningHours.DayHours ToStoredDayHours(List<OpeningHours.ServicePeriod> periods)
+    {
+        if (periods.Count == 1)
+        {
+            return new OpeningHours.DayHours
+            {
+                Open = periods[0].Open,
+                Close = periods[0].Close,
+                LastBooking = periods[0].LastBooking,
+            };
+        }
+
+        return new OpeningHours.DayHours
+        {
+            Periods = periods.Select(ToDomainPeriod).ToList()
+        };
+    }
+
+    private static List<OpeningHours.ServicePeriod> StoredPeriods(OpeningHours.DayHours hours)
+    {
+        if (hours.Periods is { Count: > 0 })
+        {
+            return hours.Periods.Select(p => new OpeningHours.ServicePeriod
+            {
+                Open = p.Open,
+                Close = p.Close,
+                LastBooking = p.LastBooking
+            }).ToList();
+        }
+
+        return
+        [
+            new OpeningHours.ServicePeriod
+            {
+                Open = hours.Open ?? OpeningHourDefaults.Open,
+                Close = hours.Close ?? OpeningHourDefaults.Close,
+                LastBooking = hours.LastBooking
+            }
+        ];
+    }
+
+    internal static ServicePeriodDto ToPeriodDto(OpeningHours.ServicePeriod period) => new()
+    {
+        Open = period.Open,
+        Close = period.Close,
+        LastBooking = ValidLastBooking(period.LastBooking),
+    };
+
+    internal static OpeningHours.ServicePeriod ToDomainPeriod(OpeningHours.ServicePeriod period) => new()
+    {
+        Open = period.Open,
+        Close = period.Close,
+        LastBooking = period.LastBooking,
+    };
+
+    internal static string? ValidLastBooking(string? lastBooking)
+        => OpeningHours.IsValidTime(lastBooking) ? lastBooking : null;
 
     /// <summary>
     /// Applies the restaurant-wide last booking time from a PATCH-style request: an empty value

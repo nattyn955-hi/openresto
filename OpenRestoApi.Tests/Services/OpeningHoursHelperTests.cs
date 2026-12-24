@@ -525,4 +525,151 @@ public class OpeningHoursHelperTests
         Assert.Equal(ErrorCodes.RestaurantSplitHoursRequirePeriods, ex.Code);
         Assert.Equal(stored, r.OpenHoursJson);
     }
+
+    // ── Split-period API DTOs ─────────────────────────────────────────────────
+
+    [Fact]
+    public void ResolveWeek_ExposesSplitPeriodsWithOwnCutoffs_AndKeepsLegacyFieldsAsTheFirstPeriod()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:30"},{"open":"18:00","close":"02:00","lastBooking":"01:00"}]}}""");
+
+        DayHoursDto saturday = OpeningHoursHelper.ResolveWeek(r).Single(d => d.Day == 6);
+
+        Assert.Equal("11:00", saturday.Open);
+        Assert.Equal("15:00", saturday.Close);
+        Assert.Equal("14:30", saturday.LastBooking);
+        Assert.NotNull(saturday.Periods);
+        Assert.Equal(2, saturday.Periods!.Count);
+        Assert.Equal(["11:00", "18:00"], saturday.Periods.Select(p => p.Open));
+        Assert.Equal(["15:00", "02:00"], saturday.Periods.Select(p => p.Close));
+        Assert.Equal(["14:30", "01:00"], saturday.Periods.Select(p => p.LastBooking));
+    }
+
+    [Fact]
+    public void ResolveWeek_DoesNotEmitPeriodsForLegacySinglePeriodDays()
+    {
+        Restaurant r = MakeRestaurant("""{"6":{"open":"11:00","close":"23:00"}}""");
+
+        Assert.All(OpeningHoursHelper.ResolveWeek(r), day => Assert.Null(day.Periods));
+    }
+
+    [Fact]
+    public void ApplyOpenHours_RoundTripsSplitPeriodsWithPerPeriodCutoffs()
+    {
+        Restaurant r = MakeRestaurant();
+        var saturday = new List<ServicePeriodDto>
+        {
+            new() { Open = "11:00", Close = "15:00", LastBooking = "14:30" },
+            new() { Open = "18:00", Close = "02:00", LastBooking = "01:00" },
+        };
+        var hours = new List<DayHoursDto>
+        {
+            new() { Day = 6, Periods = saturday }
+        };
+
+        OpeningHoursHelper.ApplyOpenHours(r, hours);
+
+        DayHoursDto resolved = OpeningHoursHelper.ResolveWeek(r).Single(d => d.Day == 6);
+        Assert.Equal(["11:00", "18:00"], resolved.Periods!.Select(p => p.Open));
+        Assert.Equal(["14:30", "01:00"], resolved.Periods!.Select(p => p.LastBooking));
+        Assert.Equal("11:00", resolved.Open);
+        Assert.Equal("14:30", resolved.LastBooking);
+        Assert.Equal(
+            OpeningHours.GetHoursForDay(MakeRestaurant(), 1).Open,
+            OpeningHours.GetHoursForDay(r, 1).Open);
+    }
+
+    [Fact]
+    public void ApplyOpenHours_PartialPeriodsUpdate_PreservesAnUntouchedSplitDay()
+    {
+        const string stored = """{"2":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"23:00"}]}}""";
+        Restaurant r = MakeRestaurant(stored);
+        var hours = new List<DayHoursDto>
+        {
+            new() { Day = 1, Periods = [new ServicePeriodDto { Open = "10:00", Close = "20:00" }] }
+        };
+
+        OpeningHoursHelper.ApplyOpenHours(r, hours);
+
+        DayHoursDto tuesday = OpeningHoursHelper.ResolveWeek(r).Single(d => d.Day == 2);
+        Assert.Equal(2, tuesday.Periods!.Count);
+        Assert.Equal("10:00", OpeningHoursHelper.ResolveWeek(r).Single(d => d.Day == 1).Open);
+    }
+
+    [Fact]
+    public void ApplyOpenHours_AllowsConvertingASplitDayBackToASinglePeriod()
+    {
+        const string stored = """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"23:00"}]}}""";
+        Restaurant r = MakeRestaurant(stored);
+        var hours = new List<DayHoursDto>
+        {
+            new() { Day = 6, Periods = [new ServicePeriodDto { Open = "11:00", Close = "23:00", LastBooking = "21:00" }] }
+        };
+
+        OpeningHoursHelper.ApplyOpenHours(r, hours);
+
+        DayHoursDto saturday = OpeningHoursHelper.ResolveWeek(r).Single(d => d.Day == 6);
+        Assert.Null(saturday.Periods);
+        Assert.Equal("11:00", saturday.Open);
+        Assert.Equal("23:00", saturday.Close);
+        Assert.Equal("21:00", saturday.LastBooking);
+    }
+
+    [Fact]
+    public void ApplyOpenHours_RejectsMixingPeriodsWithLegacyFieldsOnOneDay()
+    {
+        Restaurant r = MakeRestaurant();
+        var hours = new List<DayHoursDto>
+        {
+            new()
+            {
+                Day = 6,
+                Open = "11:00",
+                Close = "23:00",
+                Periods = [new ServicePeriodDto { Open = "11:00", Close = "15:00" }, new ServicePeriodDto { Open = "18:00", Close = "23:00" }]
+            }
+        };
+
+        Assert.Throws<ValidationException>(() => OpeningHoursHelper.ApplyOpenHours(r, hours));
+    }
+
+    [Fact]
+    public void ApplyOpenHours_RejectsEmptyPeriodsList()
+    {
+        Restaurant r = MakeRestaurant();
+        var hours = new List<DayHoursDto> { new() { Day = 6, Periods = [] } };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => OpeningHoursHelper.ApplyOpenHours(r, hours));
+        Assert.Equal(ErrorCodes.RestaurantOpenHoursPeriodsRequired, ex.Code);
+    }
+
+    [Fact]
+    public void ApplyOpenHours_RejectsSplitPeriodsOverlappingAcrossDays()
+    {
+        Restaurant r = MakeRestaurant();
+        var hours = new List<DayHoursDto>
+        {
+            new() { Day = 5, Periods = [new ServicePeriodDto { Open = "18:00", Close = "02:00" }] },
+            new() { Day = 6, Periods = [new ServicePeriodDto { Open = "01:00", Close = "05:00" }, new ServicePeriodDto { Open = "18:00", Close = "23:00" }] }
+        };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => OpeningHoursHelper.ApplyOpenHours(r, hours));
+        Assert.Equal(ErrorCodes.RestaurantOpenHoursPeriodsOverlap, ex.Code);
+    }
+
+    [Fact]
+    public void ApplyOpenHours_RejectsOverwritingAStoredSplitDayWithLegacyFields_EvenWhenAnotherDayUsesPeriods()
+    {
+        const string stored = """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"23:00"}]}}""";
+        Restaurant r = MakeRestaurant(stored);
+        var hours = new List<DayHoursDto>
+        {
+            new() { Day = 1, Periods = [new ServicePeriodDto { Open = "10:00", Close = "20:00" }] },
+            new() { Day = 6, Open = "11:00", Close = "23:00" }
+        };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => OpeningHoursHelper.ApplyOpenHours(r, hours));
+        Assert.Equal(ErrorCodes.RestaurantSplitHoursRequirePeriods, ex.Code);
+        Assert.Equal(stored, r.OpenHoursJson);
+    }
 }

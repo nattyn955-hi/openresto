@@ -173,4 +173,92 @@ public class DateExceptionsHelperTests
 
         Assert.Equal("00:30", DateExceptionsHelper.ToDtos(r).Single().LastBooking);
     }
+
+    // ── Split special-hours DTOs ──────────────────────────────────────────────
+
+    [Fact]
+    public void ToDtos_ExposesSplitSpecialHoursAndLegacyFieldsAsTheFirstPeriod()
+    {
+        Restaurant r = NewRestaurant();
+        r.DateExceptionsJson = """[{"date":"2026-12-31","type":"specialHours","periods":[{"open":"11:00","close":"15:00","lastBooking":"14:30"},{"open":"18:00","close":"01:00","lastBooking":"23:30"}]}]""";
+
+        DateExceptionDto dto = DateExceptionsHelper.ToDtos(r).Single();
+
+        Assert.Equal("11:00", dto.Open);
+        Assert.Equal("15:00", dto.Close);
+        Assert.Equal("14:30", dto.LastBooking);
+        Assert.Equal(2, dto.Periods!.Count);
+        Assert.Equal(["11:00", "18:00"], dto.Periods.Select(p => p.Open));
+        Assert.Equal(["14:30", "23:30"], dto.Periods.Select(p => p.LastBooking));
+    }
+
+    [Fact]
+    public void Apply_RoundTripsSplitSpecialHoursWithPerPeriodCutoffs()
+    {
+        Restaurant r = NewRestaurant();
+        DateExceptionDto split = new()
+        {
+            Date = "2026-12-31",
+            Type = "specialHours",
+            Periods =
+            [
+                new ServicePeriodDto { Open = "11:00", Close = "15:00", LastBooking = "14:30" },
+                new ServicePeriodDto { Open = "18:00", Close = "01:00", LastBooking = "23:30" }
+            ]
+        };
+
+        DateExceptionsHelper.Apply(r, [split], Now);
+
+        DateExceptionDto dto = DateExceptionsHelper.ToDtos(r).Single();
+        Assert.Equal(2, dto.Periods!.Count);
+        Assert.Equal("23:30", dto.Periods[1].LastBooking);
+        Assert.Contains("\"periods\"", r.DateExceptionsJson);
+    }
+
+    [Fact]
+    public void Apply_RejectsMixingPeriodsWithLegacyFieldsOnSpecialHours()
+    {
+        Restaurant r = NewRestaurant();
+        DateExceptionDto mixed = new()
+        {
+            Date = "2026-12-31",
+            Type = "specialHours",
+            Open = "11:00",
+            Close = "23:00",
+            Periods = [new ServicePeriodDto { Open = "11:00", Close = "15:00" }, new ServicePeriodDto { Open = "18:00", Close = "23:00" }]
+        };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => DateExceptionsHelper.Apply(r, [mixed], Now));
+        Assert.Equal(ErrorCodes.RestaurantDateExceptionHoursRequired, ex.Code);
+    }
+
+    [Fact]
+    public void Apply_RejectsEmptyPeriodsOnSpecialHours()
+    {
+        Restaurant r = NewRestaurant();
+        DateExceptionDto empty = new() { Date = "2026-12-31", Type = "specialHours", Periods = [] };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() => DateExceptionsHelper.Apply(r, [empty], Now));
+        Assert.Equal(ErrorCodes.RestaurantOpenHoursPeriodsRequired, ex.Code);
+    }
+
+    [Fact]
+    public void Apply_AllowsReplacingSplitSpecialHoursWithPeriods()
+    {
+        Restaurant r = NewRestaurant();
+        r.DateExceptionsJson = """[{"date":"2026-12-31","type":"specialHours","periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"01:00"}]}]""";
+        DateExceptionDto replacement = new()
+        {
+            Date = "2026-12-31",
+            Type = "specialHours",
+            Periods = [new ServicePeriodDto { Open = "10:00", Close = "16:00", LastBooking = "15:00" }]
+        };
+
+        DateExceptionsHelper.Apply(r, [replacement], Now);
+
+        DateExceptionDto dto = DateExceptionsHelper.ToDtos(r).Single();
+        Assert.Null(dto.Periods);
+        Assert.Equal("10:00", dto.Open);
+        Assert.Equal("15:00", dto.LastBooking);
+    }
 }

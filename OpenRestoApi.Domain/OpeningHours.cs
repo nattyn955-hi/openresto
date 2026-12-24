@@ -29,10 +29,12 @@ public static class OpeningHours
     public class DayHours
     {
         [JsonPropertyName("open")]
-        public string Open { get; set; } = OpeningHourDefaults.Open;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Open { get; set; }
 
         [JsonPropertyName("close")]
-        public string Close { get; set; } = OpeningHourDefaults.Close;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Close { get; set; }
 
         /// <summary>
         /// The latest start a booking may have on this day, as HH:mm inside the day's service
@@ -116,7 +118,7 @@ public static class OpeningHours
 
         if (IsValidTime(hours.Open) && IsValidTime(hours.Close))
         {
-            periods = [new ServicePeriod { Open = hours.Open, Close = hours.Close, LastBooking = hours.LastBooking }];
+            periods = [new ServicePeriod { Open = hours.Open!, Close = hours.Close!, LastBooking = hours.LastBooking }];
             return true;
         }
 
