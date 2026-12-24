@@ -514,4 +514,191 @@ public class ServiceWindowHelperTests
         Assert.True(end > start);
         Assert.Equal(new DateTime(2026, 3, 8, 7, 0, 0, DateTimeKind.Utc), end);
     }
+
+    // ── Split opening periods ─────────────────────────────────────────────────
+
+    private const string SplitSaturdayJson =
+        """{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]}}""";
+
+    private static DateTime SaturdayLocal(int hour, int minute = 0)
+        => new(2026, 1, 10, hour, minute, 0, DateTimeKind.Unspecified);
+
+    [Fact]
+    public void ScheduleFor_ResolvesSplitPeriodsWithConcreteInstantsAndPerPeriodCutoffs()
+    {
+        Restaurant r = NewRestaurant(openHoursJson: SplitSaturdayJson);
+        r.LastBookingTime = "21:00"; // correct only for the legacy single-period form
+
+        DaySchedule schedule = ServiceWindowHelper.ScheduleFor(r, SaturdayLocal(0));
+
+        Assert.True(schedule.IsOpen);
+        Assert.Equal(new TimeSpan(11, 0, 0), schedule.Open);
+        Assert.Equal(new TimeSpan(23, 0, 0), schedule.Close);
+        Assert.Equal(2, schedule.Periods.Count);
+
+        ResolvedServicePeriod lunch = schedule.Periods[0];
+        Assert.Equal(new DateTime(2026, 1, 10, 11, 0, 0), lunch.Start);
+        Assert.Equal(new DateTime(2026, 1, 10, 15, 0, 0), lunch.End);
+        Assert.Equal("14:00", lunch.LastBooking);
+        Assert.Equal(new DateTime(2026, 1, 10, 14, 0, 0), lunch.LastBookingCutoff);
+
+        ResolvedServicePeriod dinner = schedule.Periods[1];
+        Assert.Equal(new DateTime(2026, 1, 10, 17, 0, 0), dinner.Start);
+        Assert.Equal(new DateTime(2026, 1, 10, 23, 0, 0), dinner.End);
+        Assert.Equal("22:00", dinner.LastBooking);
+        Assert.Equal(new DateTime(2026, 1, 10, 22, 0, 0), dinner.LastBookingCutoff);
+    }
+
+    [Fact]
+    public void ScheduleFor_ReadsSplitSpecialHoursPeriods()
+    {
+        Restaurant r = NewRestaurant(openDays: Saturday);
+        r.DateExceptionsJson = """
+            [{"date":"2026-01-10","type":"specialHours","periods":[
+                {"open":"10:00","close":"14:00","lastBooking":"13:00"},
+                {"open":"18:00","close":"01:00","lastBooking":"00:00"}]}]
+            """;
+
+        DaySchedule schedule = ServiceWindowHelper.ScheduleFor(r, SaturdayLocal(0));
+
+        Assert.True(schedule.IsOpen);
+        Assert.Equal(DateExceptionType.SpecialHours, schedule.Exception);
+        Assert.Equal(2, schedule.Periods.Count);
+        Assert.Equal(new DateTime(2026, 1, 10, 13, 0, 0), schedule.Periods[0].LastBookingCutoff);
+        Assert.Equal(new DateTime(2026, 1, 11, 0, 0, 0), schedule.Periods[1].LastBookingCutoff);
+        Assert.Equal(new DateTime(2026, 1, 11, 1, 0, 0), schedule.Periods[1].End);
+    }
+
+    [Fact]
+    public void IsServingAt_RejectsTheMiddayGapBetweenSplitPeriods()
+    {
+        Restaurant r = NewRestaurant(openHoursJson: SplitSaturdayJson);
+
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SaturdayAt(11)));
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SaturdayAt(14, 59)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SaturdayAt(15)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SaturdayAt(16)));
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SaturdayAt(17)));
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SaturdayAt(22, 59)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SaturdayAt(23)));
+    }
+
+    [Fact]
+    public void IsServingAt_ResolvesOvernightSplitPeriodTailFromItsOpeningDay()
+    {
+        Restaurant r = NewRestaurant(
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"02:00"}]}}""");
+
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SaturdayAt(13)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SaturdayAt(16)));
+        Assert.True(ServiceWindowHelper.IsServingAt(r, SundayAt(0, 30)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SundayAt(3)));
+        Assert.False(ServiceWindowHelper.IsServingAt(r, SaturdayAt(0, 30)));
+    }
+
+    [Fact]
+    public void IsAcceptingBookingsAt_UsesEachSplitPeriodsOwnCutoff()
+    {
+        Restaurant r = NewRestaurant(openHoursJson: SplitSaturdayJson);
+
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(11)));
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(14)));
+        Assert.False(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(14, 30)));
+        Assert.False(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(16)));
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(17)));
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(22)));
+        Assert.False(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(22, 30)));
+    }
+
+    [Fact]
+    public void IsAcceptingBookingsAt_JudgesAnOvernightSplitTailAgainstItsPeriodCutoff()
+    {
+        Restaurant r = NewRestaurant(
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"18:00","close":"02:00","lastBooking":"00:30"}]}}""");
+
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SundayAt(0, 30)));
+        Assert.False(ServiceWindowHelper.IsAcceptingBookingsAt(r, SundayAt(1)));
+        Assert.True(ServiceWindowHelper.IsAcceptingBookingsAt(r, SaturdayAt(23)));
+    }
+
+    [Fact]
+    public void IsOnBookingSlotInterval_AnchorsEachSplitPeriodAtItsOwnOpening()
+    {
+        // Lunch opens 11:00 and dinner 17:15 on a 30-minute grid: 17:30 is aligned to lunch
+        // but not to the dinner period covering it.
+        Restaurant r = NewRestaurant(
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]}}""");
+        r.BookingSlotIntervalMinutes = 30;
+
+        Assert.True(ServiceWindowHelper.IsOnBookingSlotInterval(r, SaturdayAt(11, 30)));
+        Assert.True(ServiceWindowHelper.IsOnBookingSlotInterval(r, SaturdayAt(17, 15)));
+        Assert.True(ServiceWindowHelper.IsOnBookingSlotInterval(r, SaturdayAt(17, 45)));
+        Assert.False(ServiceWindowHelper.IsOnBookingSlotInterval(r, SaturdayAt(17, 30)));
+        Assert.False(ServiceWindowHelper.IsOnBookingSlotInterval(r, SaturdayAt(16, 0)));
+    }
+
+    [Fact]
+    public void IsOnBookingSlotInterval_AnchorsAnOvernightSplitTailAtItsPeriodsOpening()
+    {
+        // Dinner opens 17:15 and runs to 02:00 on a 30-minute grid: 00:15 is aligned, 00:30 is not.
+        Restaurant r = NewRestaurant(
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"02:00"}]}}""");
+        r.BookingSlotIntervalMinutes = 30;
+
+        Assert.True(ServiceWindowHelper.IsOnBookingSlotInterval(r, SundayAt(0, 15)));
+        Assert.False(ServiceWindowHelper.IsOnBookingSlotInterval(r, SundayAt(0, 30)));
+    }
+
+    [Fact]
+    public void ServicePeriodAt_ReturnsTheCoveringSplitPeriod()
+    {
+        Restaurant r = NewRestaurant(openHoursJson: SplitSaturdayJson);
+
+        ResolvedServicePeriod? lunch = ServiceWindowHelper.ServicePeriodAt(r, SaturdayAt(13));
+        ResolvedServicePeriod? gap = ServiceWindowHelper.ServicePeriodAt(r, SaturdayAt(16));
+        ResolvedServicePeriod? dinner = ServiceWindowHelper.ServicePeriodAt(r, SaturdayAt(19));
+
+        Assert.Equal(new DateTime(2026, 1, 10, 11, 0, 0), lunch!.Value.Start);
+        Assert.Null(gap);
+        Assert.Equal(new DateTime(2026, 1, 10, 17, 0, 0), dinner!.Value.Start);
+    }
+
+    [Fact]
+    public void EndOfServiceToday_OnASplitDay_IsTheLastPeriodsClose()
+    {
+        Restaurant r = NewRestaurant(openHoursJson: SplitSaturdayJson);
+
+        Assert.Equal(SaturdayAt(23), ServiceWindowHelper.EndOfServiceToday(r, SaturdayAt(8)));
+        Assert.Equal(SaturdayAt(23), ServiceWindowHelper.EndOfServiceToday(r, SaturdayAt(13)));
+        Assert.Equal(SaturdayAt(23), ServiceWindowHelper.EndOfServiceToday(r, SaturdayAt(16)));
+        Assert.Null(ServiceWindowHelper.EndOfServiceToday(r, SaturdayAt(23, 30)));
+    }
+
+    [Fact]
+    public void EndOfServiceToday_OnASplitOvernightDay_EndsAtTheOvernightClose()
+    {
+        Restaurant r = NewRestaurant(
+            openDays: Saturday,
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"02:00"}]}}""");
+
+        Assert.Equal(SundayAt(2), ServiceWindowHelper.EndOfServiceToday(r, SaturdayAt(13)));
+        Assert.Equal(SundayAt(2), ServiceWindowHelper.EndOfServiceToday(r, SundayAt(0, 30)));
+        Assert.Null(ServiceWindowHelper.EndOfServiceToday(r, SundayAt(3)));
+    }
+
+    [Fact]
+    public void UtcRangeForServiceDay_ExtendsToTheLastSplitPeriodsOvernightClose()
+    {
+        Restaurant r = NewRestaurant(
+            openDays: Saturday,
+            openHoursJson: """{"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"02:00"}]}}""");
+
+        (DateTime satStart, DateTime satEnd) = ServiceWindowHelper.UtcRangeForServiceDay(r, new DateTime(2026, 1, 10));
+        (DateTime sunStart, DateTime sunEnd) = ServiceWindowHelper.UtcRangeForServiceDay(r, new DateTime(2026, 1, 11));
+
+        Assert.Equal(new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc), satStart);
+        Assert.Equal(new DateTime(2026, 1, 11, 2, 0, 0, DateTimeKind.Utc), satEnd);
+        Assert.Equal(satEnd, sunStart);
+        Assert.Equal(new DateTime(2026, 1, 12, 0, 0, 0, DateTimeKind.Utc), sunEnd);
+    }
 }

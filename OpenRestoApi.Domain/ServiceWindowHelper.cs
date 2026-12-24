@@ -1,21 +1,52 @@
 namespace OpenRestoApi.Core.Domain;
 
 /// <summary>
-/// The hours a location runs on one calendar date, once the weekly schedule and any
-/// <see cref="DateException"/> on that date have been reconciled. <see cref="Open"/> and
-/// <see cref="Close"/> are times of day; a close at or before the open runs past midnight.
+/// One concrete service period on a local calendar date, with its start and end as local
+/// instants (an overnight period ends on the following local date) and its own online
+/// last-seating cutoff when it has one.
 /// </summary>
-public readonly record struct DaySchedule(
-    bool IsOpen,
-    TimeSpan Open,
-    TimeSpan Close,
+public readonly record struct ResolvedServicePeriod(
+    DateTime Start,
+    DateTime End,
     string? LastBooking,
-    DateExceptionType? Exception);
+    DateTime? LastBookingCutoff)
+{
+    /// <summary>Opening inclusive, closing exclusive.</summary>
+    public bool Covers(DateTime local) => local >= Start && local < End;
+
+    /// <summary>
+    /// Whether a sitting at <paramref name="local"/> may start in this period: it has to be
+    /// inside the period and at or before its cutoff when it has one.
+    /// </summary>
+    public bool AcceptsBookingAt(DateTime local)
+        => Covers(local) && (LastBookingCutoff is not DateTime cutoff || local <= cutoff);
+}
+
+/// <summary>
+/// The hours a location runs on one calendar date, once the weekly schedule and any
+/// <see cref="DateException"/> on that date have been reconciled. <see cref="Periods"/> holds
+/// the concrete open periods in chronological order; <see cref="Open"/>/<see cref="Close"/> and
+/// <see cref="LastBooking"/> retain the legacy outer-window view for single-period schedules.
+/// </summary>
+public readonly record struct DaySchedule
+{
+    public DaySchedule()
+    {
+        Periods = [];
+    }
+
+    public bool IsOpen { get; init; }
+    public TimeSpan Open { get; init; }
+    public TimeSpan Close { get; init; }
+    public string? LastBooking { get; init; }
+    public DateExceptionType? Exception { get; init; }
+    public IReadOnlyList<ResolvedServicePeriod> Periods { get; init; } = [];
+}
 
 /// <summary>
 /// The service a location runs on a given date, and whether an instant falls inside one.
 /// <para>
-/// A window whose close is earlier than its open runs past midnight, and all of it belongs to
+/// A period whose close is earlier than its open runs past midnight, and all of it belongs to
 /// the day it <em>opened</em>: a 00:30 sitting sold as part of Saturday's 18:00–02:00 service
 /// is Saturday's, not Sunday's. Judging that instant against Sunday instead is what let
 /// <c>AvailabilityService</c> offer a slot <c>HoldPolicyService</c> then refused, so every
@@ -24,7 +55,7 @@ public readonly record struct DaySchedule(
 /// <para>
 /// Every question is asked of a <em>date</em>, never of a weekday: a date exception can close
 /// a Monday the week is open on, or open a Sunday with hours of its own, and the weekday alone
-/// cannot tell.
+/// cannot tell. A date may also run several non-overlapping periods with their own cutoffs.
 /// </para>
 /// </summary>
 /// <seealso>ServiceWindowHelperTests.IsServingAt_AllowsAfterMidnightTailOfThePreviousDaysService</seealso>
@@ -51,7 +82,7 @@ public static class ServiceWindowHelper
     /// The schedule for <paramref name="localDate"/>: the weekly hours for its weekday, unless a
     /// date exception closes the date, replaces the hours or keeps the date for walk-ins. A
     /// special-hours date is open whatever the weekly open days say, and carries only the
-    /// exception's own last booking time, since the weekly one was set for different hours.
+    /// exception's own last booking times, since the weekly ones were set for different hours.
     /// </summary>
     /// <seealso>ServiceWindowHelperTests.ScheduleFor_ClosesAnOpenWeekdayOnAClosedDate</seealso>
     /// <seealso>ServiceWindowHelperTests.ScheduleFor_OpensAClosedWeekdayWithSpecialHours</seealso>
@@ -60,44 +91,141 @@ public static class ServiceWindowHelper
     public static DaySchedule ScheduleFor(Restaurant restaurant, DateTime localDate)
     {
         int isoDay = IsoDay.Of(localDate);
-        (TimeSpan open, TimeSpan close) = WeeklyTimesOn(restaurant, isoDay);
+        List<OpeningHours.ServicePeriod> weeklyPeriods = OpeningHours.GetPeriodsForDay(restaurant, isoDay);
+        bool weeklyOpen = IsOpenOnWeekday(restaurant, isoDay);
         DateException? exception = DateExceptions.For(restaurant, localDate);
+        DateExceptionType? exceptionKind = exception?.Kind;
 
-        switch (exception?.Kind)
+        List<OpeningHours.ServicePeriod> rawPeriods;
+        bool isOpen;
+
+        switch (exceptionKind)
         {
             case DateExceptionType.Closed:
-                return new DaySchedule(false, open, close, null, DateExceptionType.Closed);
+                rawPeriods = weeklyPeriods;
+                isOpen = false;
+                break;
 
             case DateExceptionType.SpecialHours:
-                if (TryParseTimes(exception.Open, exception.Close, out TimeSpan specialOpen, out TimeSpan specialClose))
-                {
-                    open = specialOpen;
-                    close = specialClose;
-                }
-
-                return new DaySchedule(
-                    true,
-                    open,
-                    close,
-                    OpeningHours.IsValidTime(exception.LastBooking) ? exception.LastBooking : null,
-                    DateExceptionType.SpecialHours);
+                List<OpeningHours.ServicePeriod>? specialPeriods = DateExceptions.GetPeriods(exception!);
+                rawPeriods = specialPeriods is { Count: > 0 }
+                    ? specialPeriods
+                    : [new OpeningHours.ServicePeriod
+                    {
+                        Open = weeklyPeriods[0].Open,
+                        Close = weeklyPeriods[0].Close,
+                        LastBooking = exception!.LastBooking
+                    }];
+                isOpen = true;
+                break;
 
             case DateExceptionType.WalkInOnly:
-                return new DaySchedule(
-                    IsOpenOnWeekday(restaurant, isoDay),
-                    open,
-                    close,
-                    OpeningHours.GetLastBookingForDay(restaurant, isoDay),
-                    DateExceptionType.WalkInOnly);
+                rawPeriods = weeklyPeriods;
+                isOpen = weeklyOpen;
+                break;
 
             default:
-                return new DaySchedule(
-                    IsOpenOnWeekday(restaurant, isoDay),
-                    open,
-                    close,
-                    OpeningHours.GetLastBookingForDay(restaurant, isoDay),
-                    null);
+                rawPeriods = weeklyPeriods;
+                isOpen = weeklyOpen;
+                break;
         }
+
+        DateTime date = localDate.Date;
+        if (!isOpen)
+        {
+            (TimeSpan closedOpen, TimeSpan closedClose) = ParseTimes(rawPeriods[0].Open, rawPeriods[0].Close);
+            return new DaySchedule
+            {
+                IsOpen = false,
+                Open = closedOpen,
+                Close = closedClose,
+                LastBooking = null,
+                Exception = exceptionKind,
+                Periods = []
+            };
+        }
+
+        List<ResolvedServicePeriod> periods = rawPeriods
+            .Select(p => ResolvePeriod(date, p.Open, p.Close, p.LastBooking))
+            .OrderBy(p => p.Start)
+            .ToList();
+
+        return new DaySchedule
+        {
+            IsOpen = true,
+            Open = periods[0].Start.TimeOfDay,
+            Close = periods[^1].End.TimeOfDay,
+            LastBooking = periods[0].LastBooking,
+            Exception = exceptionKind,
+            Periods = periods
+        };
+    }
+
+    private static ResolvedServicePeriod ResolvePeriod(
+        DateTime localDate,
+        string? openTime,
+        string? closeTime,
+        string? lastBooking)
+    {
+        (TimeSpan open, TimeSpan close) = ParseTimes(openTime, closeTime);
+        DateTime start = localDate.Date + open;
+        DateTime end = localDate.Date + close;
+        if (end <= start)
+        {
+            end = end.AddDays(1);
+        }
+
+        DateTime? cutoff = null;
+        if (OpeningHours.TryParseTime(lastBooking, out int hour, out int minute))
+        {
+            DateTime candidate = localDate.Date + new TimeSpan(hour, minute, 0);
+            if (candidate < start)
+            {
+                candidate = candidate.AddDays(1);
+            }
+
+            if (candidate < end)
+            {
+                cutoff = candidate;
+            }
+        }
+
+        string? storedCutoff = OpeningHours.IsValidTime(lastBooking) ? lastBooking : null;
+        return new ResolvedServicePeriod(start, end, storedCutoff, cutoff);
+    }
+
+    /// <summary>
+    /// The concrete period covering the UTC instant <paramref name="utc"/>, if any. A sitting
+    /// after midnight resolves to the previous date's overnight period, never the landing date's
+    /// daytime hours.
+    /// </summary>
+    public static ResolvedServicePeriod? ServicePeriodAt(Restaurant restaurant, DateTime utc)
+    {
+        DateTime local = TimeZoneHelper.ConvertUtcToLocal(utc, restaurant.Timezone);
+        return ServicePeriodAtLocal(restaurant, local);
+    }
+
+    private static ResolvedServicePeriod? ServicePeriodAtLocal(Restaurant restaurant, DateTime local)
+        => FindCoveringPeriod(restaurant, local.Date, local)
+            ?? FindCoveringPeriod(restaurant, local.Date.AddDays(-1), local);
+
+    private static ResolvedServicePeriod? FindCoveringPeriod(Restaurant restaurant, DateTime localDate, DateTime local)
+    {
+        DaySchedule schedule = ScheduleFor(restaurant, localDate);
+        if (!schedule.IsOpen)
+        {
+            return null;
+        }
+
+        foreach (ResolvedServicePeriod period in schedule.Periods)
+        {
+            if (period.Covers(local))
+            {
+                return period;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -106,17 +234,14 @@ public static class ServiceWindowHelper
     /// if that one runs past midnight.
     /// </summary>
     public static bool IsServingAt(Restaurant restaurant, DateTime utc)
-    {
-        DateTime local = TimeZoneHelper.ConvertUtcToLocal(utc, restaurant.Timezone);
-
-        return OpensOntoTimeOfDay(restaurant, local.Date, local.TimeOfDay)
-            || SpillsPastMidnightOnto(restaurant, local.Date.AddDays(-1), local.TimeOfDay);
-    }
+        => ServicePeriodAt(restaurant, utc) is not null;
 
     /// <summary>
-    /// Local start and end of the service opening on <paramref name="localDate"/>. An end at or
-    /// before the start runs into the next day and is rolled forward, so the pair is always
-    /// ordered. Asked of a closed date it still answers with the hours the date would run.
+    /// Local start and end of the legacy outer window for <paramref name="localDate"/>. An end at
+    /// or before the start runs into the next day and is rolled forward, so the pair is always
+    /// ordered. Asked of a closed date it still answers with the hours the date would run. For a
+    /// split day this is the envelope from the first opening to the last closing; use
+    /// <see cref="ScheduleFor"/>.<see cref="DaySchedule.Periods"/> for the concrete periods.
     /// </summary>
     public static (DateTime Start, DateTime End) LocalWindowFor(Restaurant restaurant, DateTime localDate)
     {
@@ -152,27 +277,33 @@ public static class ServiceWindowHelper
 
     private static DateTime ServiceDayBoundaryLocal(Restaurant restaurant, DateTime localDate)
     {
-        DaySchedule prev = ScheduleFor(restaurant, localDate.AddDays(-1));
-        if (!prev.IsOpen || prev.Close >= prev.Open)
-        {
-            return localDate.Date;
-        }
+        DateTime localMidnight = localDate.Date;
+        DaySchedule prev = ScheduleFor(restaurant, localMidnight.AddDays(-1));
 
-        DaySchedule curr = ScheduleFor(restaurant, localDate);
-        if (curr.IsOpen)
+        DateTime? previousTailEnd = null;
+        if (prev.IsOpen)
         {
-            if (curr.Open == curr.Close)
+            foreach (ResolvedServicePeriod period in prev.Periods)
             {
-                return localDate.Date;
-            }
-
-            if (curr.Open < prev.Close)
-            {
-                return localDate.Date + curr.Open;
+                if (period.End > localMidnight && (previousTailEnd is null || period.End > previousTailEnd))
+                {
+                    previousTailEnd = period.End;
+                }
             }
         }
 
-        return localDate.Date + prev.Close;
+        if (previousTailEnd is not DateTime tailEnd)
+        {
+            return localMidnight;
+        }
+
+        DaySchedule curr = ScheduleFor(restaurant, localMidnight);
+        if (curr.IsOpen && curr.Periods.Count > 0 && curr.Periods[0].Start < tailEnd)
+        {
+            return curr.Periods[0].Start;
+        }
+
+        return tailEnd;
     }
 
     private static DateTime ToValidUtc(DateTime local, TimeZoneInfo tz)
@@ -187,10 +318,10 @@ public static class ServiceWindowHelper
 
     /// <summary>
     /// Whether a new online booking may start at <paramref name="utc"/>: the instant has to be
-    /// inside a service, as <see cref="IsServingAt"/> judges it, and at or before that service's
-    /// last booking time when it has one. A service's cutoff belongs to the day the service
-    /// opened, so an after-midnight cutoff is measured against the previous day's service and
-    /// a sitting in the tail is judged against the tail's own cutoff, never the landing day's.
+    /// inside a service period, as <see cref="IsServingAt"/> judges it, and at or before that
+    /// period's last booking time when it has one. A period's cutoff belongs to the day the
+    /// period opened, so an after-midnight cutoff is measured against the previous day's service
+    /// and a sitting in the tail is judged against the tail's own cutoff, never the landing day's.
     /// </summary>
     /// <seealso>ServiceWindowHelperTests.IsAcceptingBookingsAt_AllowsTheLastBookingTimeItself</seealso>
     /// <seealso>ServiceWindowHelperTests.IsAcceptingBookingsAt_RefusesOneSlotAfterTheLastBookingTime</seealso>
@@ -198,19 +329,14 @@ public static class ServiceWindowHelper
     public static bool IsAcceptingBookingsAt(Restaurant restaurant, DateTime utc)
     {
         DateTime local = TimeZoneHelper.ConvertUtcToLocal(utc, restaurant.Timezone);
-        DateTime dayBefore = local.Date.AddDays(-1);
-
-        return (OpensOntoTimeOfDay(restaurant, local.Date, local.TimeOfDay)
-                && IsBeforeCutoff(restaurant, local.Date, local))
-            || (SpillsPastMidnightOnto(restaurant, dayBefore, local.TimeOfDay)
-                && IsBeforeCutoff(restaurant, dayBefore, local));
+        return ServicePeriodAtLocal(restaurant, local) is ResolvedServicePeriod period
+            && period.AcceptsBookingAt(local);
     }
 
     /// <summary>
     /// Whether <paramref name="utc"/> lands on a start time the availability grid offers — an
     /// exact multiple of <see cref="Restaurant.EffectiveSlotIntervalMinutes"/> from the opening
-    /// of the service covering it, with no sub-minute remainder. Checks both the service opening
-    /// on <paramref name="utc"/>'s local date and the previous day's overnight tail.
+    /// of the service period covering it, with no sub-minute remainder.
     /// </summary>
     /// <seealso>ServiceWindowHelperTests.IsOnBookingSlotInterval_AcceptsSlotsOnTheConfiguredInterval</seealso>
     /// <seealso>ServiceWindowHelperTests.IsOnBookingSlotInterval_RejectsOffIntervalAndSubMinuteTimes</seealso>
@@ -218,56 +344,39 @@ public static class ServiceWindowHelper
     public static bool IsOnBookingSlotInterval(Restaurant restaurant, DateTime utc)
     {
         DateTime local = TimeZoneHelper.ConvertUtcToLocal(utc, restaurant.Timezone);
-        DateTime dayBefore = local.Date.AddDays(-1);
+        if (ServicePeriodAtLocal(restaurant, local) is not ResolvedServicePeriod period)
+        {
+            return false;
+        }
+
         long intervalTicks = TimeSpan.FromMinutes(restaurant.EffectiveSlotIntervalMinutes()).Ticks;
-
-        return (OpensOntoTimeOfDay(restaurant, local.Date, local.TimeOfDay)
-                && IsAlignedToServiceStart(restaurant, local.Date, local, intervalTicks))
-            || (SpillsPastMidnightOnto(restaurant, dayBefore, local.TimeOfDay)
-                && IsAlignedToServiceStart(restaurant, dayBefore, local, intervalTicks));
-    }
-
-    private static bool IsAlignedToServiceStart(Restaurant restaurant, DateTime serviceDate, DateTime local, long intervalTicks)
-    {
-        DateTime start = LocalWindowFor(restaurant, serviceDate).Start;
-        long elapsedTicks = (local - start).Ticks;
+        long elapsedTicks = (local - period.Start).Ticks;
         return elapsedTicks >= 0 && elapsedTicks % intervalTicks == 0;
     }
 
     /// <summary>
-    /// Local instant after which the service opening on <paramref name="localDate"/> takes no
-    /// new booking, anchored the way <see cref="LocalWindowFor"/> anchors the window: a cutoff
-    /// that reads earlier than the opening belongs to the next morning. Null when the date has
-    /// no last booking time, and also when the stored value falls outside the window, since
-    /// validation keeps it inside and a value outside has no reading that is not a guess.
+    /// Local instant after which the legacy single period opening on <paramref name="localDate"/>
+    /// takes no new booking, anchored the way <see cref="LocalWindowFor"/> anchors the window: a
+    /// cutoff that reads earlier than the opening belongs to the next morning. Null when the date
+    /// has no last booking time, and also when the stored value falls outside the window, since
+    /// validation keeps it inside and a value outside has no reading that is not a guess. For a
+    /// split day use the per-period <see cref="ResolvedServicePeriod.LastBookingCutoff"/> values.
     /// </summary>
     /// <seealso>ServiceWindowHelperTests.LastBookingCutoffFor_RollsACutoffBeforeOpeningIntoTheNextMorning</seealso>
     /// <seealso>ServiceWindowHelperTests.LastBookingCutoffFor_IgnoresACutoffOutsideTheWindow</seealso>
     public static DateTime? LastBookingCutoffFor(Restaurant restaurant, DateTime localDate)
     {
         DaySchedule schedule = ScheduleFor(restaurant, localDate);
-        if (!OpeningHours.TryParseTime(schedule.LastBooking, out int hour, out int minute))
-        {
-            return null;
-        }
-
-        (DateTime start, DateTime end) = LocalWindowFor(restaurant, localDate);
-        DateTime cutoff = localDate.Date + new TimeSpan(hour, minute, 0);
-        if (cutoff < start)
-        {
-            cutoff = cutoff.AddDays(1);
-        }
-
-        return cutoff < end ? cutoff : null;
+        return schedule.Periods.Count > 0 ? schedule.Periods[0].LastBookingCutoff : null;
     }
 
     /// <summary>
     /// When the service running or still to come today ends, as a UTC instant, or null when
-    /// nothing is left of today: the date is closed, or its service has already ended. The
-    /// tail of yesterday's overnight service counts as today's current service while it runs,
-    /// and the end is the closing time rather than the last booking time, because the pause
-    /// gate (<see cref="Restaurant.IsPausedFor"/>) leaves its end instant bookable, which would
-    /// leave the cutoff slot itself open.
+    /// nothing is left of today: the date is closed, or all its periods have already ended. The
+    /// tail of yesterday's overnight service counts as today's current service while it runs, and
+    /// the end is the closing time rather than the last booking time, because the pause gate
+    /// (<see cref="Restaurant.IsPausedFor"/>) leaves its end instant bookable, which would leave
+    /// the cutoff slot itself open. On a split day between lunch and dinner this is dinner's close.
     /// </summary>
     /// <seealso>ServiceWindowHelperTests.EndOfServiceToday_IsTodaysClose_BetweenOpeningAndClose</seealso>
     /// <seealso>ServiceWindowHelperTests.EndOfServiceToday_IsTodaysClose_BeforeTodaysService</seealso>
@@ -280,34 +389,42 @@ public static class ServiceWindowHelper
         DateTime today = local.Date;
         DateTime yesterday = today.AddDays(-1);
 
-        if (IsOpenOn(restaurant, yesterday))
+        DaySchedule yesterdaySchedule = ScheduleFor(restaurant, yesterday);
+        if (yesterdaySchedule.IsOpen)
         {
-            (_, DateTime end) = LocalWindowFor(restaurant, yesterday);
-            if (end > today && local < end)
+            DateTime? runningTailEnd = LatestPeriodEndAfter(yesterdaySchedule, end => end > today && local < end);
+            if (runningTailEnd is DateTime tailEnd)
             {
-                return TimeZoneHelper.ConvertLocalToUtc(end, restaurant.Timezone);
+                return TimeZoneHelper.ConvertLocalToUtc(tailEnd, restaurant.Timezone);
             }
         }
 
-        if (IsOpenOn(restaurant, today))
+        DaySchedule todaySchedule = ScheduleFor(restaurant, today);
+        if (todaySchedule.IsOpen)
         {
-            (_, DateTime end) = LocalWindowFor(restaurant, today);
-            if (local < end)
+            DateTime? close = LatestPeriodEndAfter(todaySchedule, end => local < end);
+            if (close is DateTime todayClose)
             {
-                return TimeZoneHelper.ConvertLocalToUtc(end, restaurant.Timezone);
+                return TimeZoneHelper.ConvertLocalToUtc(todayClose, restaurant.Timezone);
             }
         }
 
         return null;
     }
 
-    /// <summary>
-    /// Whether the service opening on <paramref name="serviceDate"/> still takes a booking at
-    /// <paramref name="local"/>: every service does until it has a last booking time, and the
-    /// cutoff itself is the last start allowed.
-    /// </summary>
-    private static bool IsBeforeCutoff(Restaurant restaurant, DateTime serviceDate, DateTime local)
-        => LastBookingCutoffFor(restaurant, serviceDate) is not DateTime cutoff || local <= cutoff;
+    private static DateTime? LatestPeriodEndAfter(DaySchedule schedule, Func<DateTime, bool> acceptsEnd)
+    {
+        DateTime? latest = null;
+        foreach (ResolvedServicePeriod period in schedule.Periods)
+        {
+            if (acceptsEnd(period.End) && (latest is null || period.End > latest))
+            {
+                latest = period.End;
+            }
+        }
+
+        return latest;
+    }
 
     /// <summary>
     /// Whether <paramref name="time"/> is a moment a service running <paramref name="open"/> to
@@ -325,42 +442,8 @@ public static class ServiceWindowHelper
         return close < open ? time >= open || time < close : time >= open && time < close;
     }
 
-    /// <summary>
-    /// The part of <paramref name="localDate"/>'s service that falls on the date itself. A
-    /// window that wraps has no upper bound here — its far side is the next day's problem, and
-    /// crediting it to this day is what made the two callers disagree.
-    /// </summary>
-    private static bool OpensOntoTimeOfDay(Restaurant restaurant, DateTime localDate, TimeSpan timeOfDay)
+    private static (TimeSpan Open, TimeSpan Close) ParseTimes(string? openTime, string? closeTime)
     {
-        DaySchedule schedule = ScheduleFor(restaurant, localDate);
-        if (!schedule.IsOpen)
-        {
-            return false;
-        }
-
-        if (schedule.Open == schedule.Close)
-        {
-            return true;
-        }
-
-        return schedule.Close < schedule.Open
-            ? timeOfDay >= schedule.Open
-            : timeOfDay >= schedule.Open && timeOfDay < schedule.Close;
-    }
-
-    /// <summary>
-    /// The part of <paramref name="localDate"/>'s service that runs past midnight onto the
-    /// following day, measured as a time of day on that following day.
-    /// </summary>
-    private static bool SpillsPastMidnightOnto(Restaurant restaurant, DateTime localDate, TimeSpan timeOfDay)
-    {
-        DaySchedule schedule = ScheduleFor(restaurant, localDate);
-        return schedule.IsOpen && schedule.Close < schedule.Open && timeOfDay < schedule.Close;
-    }
-
-    private static (TimeSpan Open, TimeSpan Close) WeeklyTimesOn(Restaurant restaurant, int isoDay)
-    {
-        (string openTime, string closeTime) = OpeningHours.GetHoursForDay(restaurant, isoDay);
         TryParseTimes(openTime, closeTime, out TimeSpan open, out TimeSpan close);
         return (open, close);
     }

@@ -2429,6 +2429,25 @@ public partial class AdminServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PauseRestaurantBookingsAsync_EndOfService_UsesLastSplitPeriodsOvernightClose()
+    {
+        AdminService svc = CreateService();
+        DateTime now = DateTime.UtcNow;
+        _db.Restaurants.Add(new Restaurant
+        {
+            Id = 1, Name = "Test", Timezone = "UTC", OpenTime = "11:00", CloseTime = "15:00",
+            DateExceptionsJson = $$"""[{"date":"{{now:yyyy-MM-dd}}","type":"specialHours","periods":[{"open":"11:00","close":"15:00"},{"open":"17:00","close":"02:00"}]}]""",
+        });
+        await _db.SaveChangesAsync();
+
+        DateTime? pausedUntil = await svc.PauseRestaurantBookingsAsync(1, new PauseRestaurantRequest { Until = "endOfService" });
+
+        Assert.Equal(now.Date.AddDays(1).AddHours(2), pausedUntil);
+        Restaurant restaurant = await _db.Restaurants.SingleAsync(r => r.Id == 1);
+        Assert.Equal(pausedUntil, restaurant.BookingsPausedUntil);
+    }
+
+    [Fact]
     public async Task PauseRestaurantBookingsAsync_EndOfService_RefusesWhenTodayIsClosed()
     {
         AdminService svc = CreateService();

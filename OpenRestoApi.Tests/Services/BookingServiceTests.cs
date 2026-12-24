@@ -2300,4 +2300,152 @@ public partial class BookingServiceTests
             SectionId = 1
         }));
     }
+
+    // ── Split opening periods ─────────────────────────────────────────────────
+
+    private const string SplitWeekJson =
+        """{"1":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"2":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"3":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"4":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"5":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"7":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]}}""";
+
+    private const string SplitWeekAnchoredDinnerJson =
+        """{"1":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"2":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"3":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"4":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"5":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"6":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]},"7":{"periods":[{"open":"11:00","close":"15:00"},{"open":"17:15","close":"23:00"}]}}""";
+
+    private static void SeedSplitBookingRestaurant(
+        AppDbContext db,
+        string openHoursJson = SplitWeekJson,
+        int? maxCoversPerSlot = null,
+        int defaultBookingDurationMinutes = 60)
+    {
+        db.Restaurants.Add(new Restaurant
+        {
+            Id = 1,
+            Name = "Split",
+            Timezone = "UTC",
+            OpenTime = "11:00",
+            CloseTime = "23:00",
+            OpenHoursJson = openHoursJson,
+            BookingSlotIntervalMinutes = 30,
+            MaxCoversPerSlot = maxCoversPerSlot,
+            DefaultBookingDurationMinutes = defaultBookingDurationMinutes,
+        });
+        db.Sections.Add(new Section { Id = 1, Name = "Main", RestaurantId = 1 });
+        db.Tables.Add(new Table { Id = 1, Name = "T1", Seats = 4, SectionId = 1 });
+        db.Tables.Add(new Table { Id = 2, Name = "T2", Seats = 4, SectionId = 1 });
+        db.SaveChanges();
+    }
+
+    private static DateTime SplitDayAt(int hour, int minute = 0)
+        => DateTime.UtcNow.Date.AddDays(3).AddHours(hour).AddMinutes(minute);
+
+    private static BookingDto SplitBookingAt(DateTime date, int seats = 2, int tableId = 1) => new()
+    {
+        RestaurantId = 1,
+        SectionId = 1,
+        TableId = tableId,
+        CustomerEmail = "guest@example.com",
+        Seats = seats,
+        Date = date,
+    };
+
+    [Fact]
+    public async Task CreateBookingAsync_RejectsASittingInTheMiddayGapOfASplitDay()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_RejectsASittingInTheMiddayGapOfASplitDay));
+        SeedSplitBookingRestaurant(db);
+        BookingService svc = CreateService(db);
+
+        ConflictException ex = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(16))));
+
+        Assert.Equal(ErrorCodes.RestaurantClosedAtTime, ex.Code);
+        Assert.Empty(db.Bookings);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_RejectsAfterASplitPeriodsCutoff_AndNamesThatPeriodsTime()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_RejectsAfterASplitPeriodsCutoff_AndNamesThatPeriodsTime));
+        SeedSplitBookingRestaurant(db);
+        BookingService svc = CreateService(db);
+
+        ConflictException lunch = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(14, 30))));
+        ConflictException dinner = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(22, 30))));
+
+        Assert.Equal(ErrorCodes.RestaurantPastLastBooking, lunch.Code);
+        Assert.Equal("14:00", lunch.Args!["time"]);
+        Assert.Equal(ErrorCodes.RestaurantPastLastBooking, dinner.Code);
+        Assert.Equal("22:00", dinner.Args!["time"]);
+        Assert.Empty(db.Bookings);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_AcceptsASittingAtEachSplitPeriodsCutoff()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_AcceptsASittingAtEachSplitPeriodsCutoff));
+        SeedSplitBookingRestaurant(db);
+        BookingService svc = CreateService(db);
+
+        BookingDto lunch = await svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(14)));
+        BookingDto dinner = await svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(22), tableId: 2));
+
+        Assert.NotEmpty(lunch.BookingRef!);
+        Assert.NotEmpty(dinner.BookingRef!);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_AnchorsSlotIntervalAtTheCoveringSplitPeriodsOpening()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_AnchorsSlotIntervalAtTheCoveringSplitPeriodsOpening));
+        SeedSplitBookingRestaurant(db, SplitWeekAnchoredDinnerJson);
+        BookingService svc = CreateService(db);
+
+        // 17:30 is aligned to the 11:00 lunch opening but not to dinner's 17:15 opening.
+        ConflictException ex = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(17, 30))));
+
+        Assert.Equal(ErrorCodes.BookingOffSlotInterval, ex.Code);
+        BookingDto dinner = await svc.CreateBookingAsync(SplitBookingAt(SplitDayAt(17, 15)));
+        Assert.NotEmpty(dinner.BookingRef!);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_PacingAnchorsAtTheCoveringSplitPeriodsOpening()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_PacingAnchorsAtTheCoveringSplitPeriodsOpening));
+        SeedSplitBookingRestaurant(db, SplitWeekAnchoredDinnerJson, maxCoversPerSlot: 6);
+        DateTime slot = SplitDayAt(17, 15);
+        db.Bookings.Add(new Booking
+        {
+            RestaurantId = 1, SectionId = 1, TableId = 1, Seats = 4, BookingRef = "PACE1",
+            Date = slot, EndTime = slot.AddMinutes(60),
+        });
+        db.SaveChanges();
+        BookingService svc = CreateService(db);
+
+        ConflictException ex = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(slot, seats: 3, tableId: 2)));
+
+        Assert.Equal(ErrorCodes.BookingPacingFull, ex.Code);
+        Assert.Equal(2, ex.Args!["remaining"]);
+        Assert.Equal("17:15", ex.Args["time"]);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_AllowsALunchSittingWhoseDurationRunsIntoDinner()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(CreateBookingAsync_AllowsALunchSittingWhoseDurationRunsIntoDinner));
+        SeedSplitBookingRestaurant(db, defaultBookingDurationMinutes: 210);
+        BookingService svc = CreateService(db);
+        DateTime lunch = SplitDayAt(14);
+        DateTime dinner = SplitDayAt(17);
+
+        BookingDto created = await svc.CreateBookingAsync(SplitBookingAt(lunch));
+
+        Assert.Equal(lunch.AddMinutes(210), created.EndTime);
+        ConflictException conflict = await Assert.ThrowsAsync<ConflictException>(
+            () => svc.CreateBookingAsync(SplitBookingAt(dinner)));
+        Assert.Equal(ErrorCodes.BookingTableConflict, conflict.Code);
+        Assert.NotEmpty((await svc.CreateBookingAsync(SplitBookingAt(dinner, tableId: 2))).BookingRef!);
+    }
 }

@@ -39,6 +39,50 @@ public class LastBookingHelperTests
     }
 
     [Fact]
+    public void RejectionFor_NamesTheCutoffOfTheCoveringSplitPeriod()
+    {
+        var restaurant = new Restaurant
+        {
+            Id = 1, Name = "T", Timezone = "UTC",
+            OpenHoursJson = """{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]}}""",
+        };
+        var lunchAfterCutoff = new DateTime(2026, 1, 10, 14, 30, 0, DateTimeKind.Utc);
+        var dinnerAfterCutoff = new DateTime(2026, 1, 10, 22, 30, 0, DateTimeKind.Utc);
+
+        Assert.Equal("14:00", LastBookingHelper.RejectionFor(restaurant, lunchAfterCutoff).Args!["time"]);
+        Assert.Equal("22:00", LastBookingHelper.RejectionFor(restaurant, dinnerAfterCutoff).Args!["time"]);
+    }
+
+    [Fact]
+    public void RejectionFor_FallsBackToTheSittingsOwnTime_InASplitDaysGap()
+    {
+        var restaurant = new Restaurant
+        {
+            Id = 1, Name = "T", Timezone = "UTC",
+            OpenHoursJson = """{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]}}""",
+        };
+        var middayGap = new DateTime(2026, 1, 10, 16, 0, 0, DateTimeKind.Utc);
+
+        LastBookingHelper.Rejection rejection = LastBookingHelper.RejectionFor(restaurant, middayGap);
+
+        Assert.Equal("16:00", rejection.Args!["time"]);
+        Assert.Equal(ErrorCodes.RestaurantPastLastBooking, rejection.Code);
+    }
+
+    [Fact]
+    public void RejectionFor_NamesTheOvernightSplitTailCutoff()
+    {
+        var restaurant = new Restaurant
+        {
+            Id = 1, Name = "T", Timezone = "UTC",
+            OpenHoursJson = """{"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"18:00","close":"02:00","lastBooking":"00:30"}]}}""",
+        };
+        var sunday0100 = new DateTime(2026, 1, 11, 1, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal("00:30", LastBookingHelper.RejectionFor(restaurant, sunday0100).Args!["time"]);
+    }
+
+    [Fact]
     public void RejectionFor_FallsBackToTheSittingsOwnTime_WhenNoCutoffReachesIt()
     {
         var restaurant = new Restaurant { Id = 1, Name = "T", Timezone = "UTC", OpenTime = "09:00", CloseTime = "22:00" };

@@ -1360,4 +1360,113 @@ public class AvailabilityServiceTests
         Assert.NotEmpty((await svc.GetAvailabilityAsync(1, new DateTime(2026, 12, 20), 3)).Slots);
         Assert.Empty((await svc.GetAvailabilityAsync(1, new DateTime(2026, 12, 20), 4)).Slots);
     }
+
+    // ── Split opening periods ─────────────────────────────────────────────────
+
+    private const string SplitSaturdayJson =
+        """{"6":{"periods":[{"open":"11:00","close":"13:00","lastBooking":"12:00"},{"open":"17:00","close":"19:00","lastBooking":"18:00"}]}}""";
+
+    private static AvailabilityService SeedSplitService(AppDbContext db, string openHoursJson, Action<Restaurant>? configure = null)
+    {
+        var restaurant = new Restaurant
+        {
+            Id = 1,
+            Name = "Split",
+            Timezone = "UTC",
+            OpenTime = "11:00",
+            CloseTime = "19:00",
+            OpenHoursJson = openHoursJson,
+        };
+        configure?.Invoke(restaurant);
+        db.Restaurants.Add(restaurant);
+        db.Sections.Add(new Section { Id = 1, Name = "Main", RestaurantId = 1 });
+        db.Tables.Add(new Table { Id = 1, Name = "T1", Seats = 2, SectionId = 1 });
+        db.Tables.Add(new Table { Id = 2, Name = "T2", Seats = 4, SectionId = 1 });
+        db.SaveChanges();
+        return new AvailabilityService(new BookingRepository(db), new RestaurantRepository(db), new Mock<IHoldService>().Object);
+    }
+
+    [Fact]
+    public async Task GetAvailabilityAsync_OmitsSlotsInTheMiddayGapOfASplitDay()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(GetAvailabilityAsync_OmitsSlotsInTheMiddayGapOfASplitDay));
+        AvailabilityService svc = SeedSplitService(db, SplitSaturdayJson);
+
+        AvailabilityResponseDto result = await svc.GetAvailabilityAsync(
+            1, new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc), 2);
+
+        Assert.Equal(
+            ["11:00", "11:30", "12:00", "17:00", "17:30", "18:00"],
+            result.Slots.Select(s => s.Time).ToList());
+        Assert.DoesNotContain(result.Slots, s => s.Time is "12:30" or "13:00" or "15:00" or "16:30");
+    }
+
+    [Fact]
+    public async Task GetAvailabilityAsync_AnchorsEachSplitPeriodsSlotGridAtItsOwnOpening()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(GetAvailabilityAsync_AnchorsEachSplitPeriodsSlotGridAtItsOwnOpening));
+        AvailabilityService svc = SeedSplitService(db,
+            """{"6":{"periods":[{"open":"11:00","close":"13:00"},{"open":"17:15","close":"19:15"}]}}""");
+        db.Restaurants.Find(1)!.BookingSlotIntervalMinutes = 30;
+        db.SaveChanges();
+
+        AvailabilityResponseDto result = await svc.GetAvailabilityAsync(
+            1, new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc), 2);
+
+        Assert.Equal(
+            ["11:00", "11:30", "12:00", "12:30", "17:15", "17:45", "18:15", "18:45"],
+            result.Slots.Select(s => s.Time).ToList());
+    }
+
+    [Fact]
+    public async Task GetAvailabilityAsync_AppliesCoverPacingWithinItsOwnSplitPeriod()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(GetAvailabilityAsync_AppliesCoverPacingWithinItsOwnSplitPeriod));
+        AvailabilityService svc = SeedSplitService(db, SplitSaturdayJson, r =>
+        {
+            r.BookingSlotIntervalMinutes = 30;
+            r.MaxCoversPerSlot = 6;
+        });
+        var dinner = new DateTime(2026, 10, 10, 17, 30, 0, DateTimeKind.Utc);
+        db.Bookings.Add(new Booking
+        {
+            RestaurantId = 1, TableId = 1, SectionId = 1, Date = dinner,
+            EndTime = dinner.AddMinutes(60), Seats = 4, BookingRef = "D1",
+        });
+        db.SaveChanges();
+
+        AvailabilityResponseDto result = await svc.GetAvailabilityAsync(
+            1, new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc), 3);
+
+        Assert.False(result.Slots.Single(s => s.Time == "17:30").IsAvailable);
+        Assert.True(result.Slots.Single(s => s.Time == "11:30").IsAvailable);
+        Assert.True(result.Slots.Single(s => s.Time == "18:00").IsAvailable);
+    }
+
+    [Fact]
+    public async Task GetAvailabilityAsync_OffersALunchSlotWhoseDurationRunsIntoDinner()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(GetAvailabilityAsync_OffersALunchSlotWhoseDurationRunsIntoDinner));
+        AvailabilityService svc = SeedSplitService(db, SplitSaturdayJson, r =>
+        {
+            r.DefaultBookingDurationMinutes = 360;
+        });
+        var dinner = new DateTime(2026, 10, 10, 17, 0, 0, DateTimeKind.Utc);
+        db.Bookings.Add(new Booking
+        {
+            RestaurantId = 1, TableId = 1, SectionId = 1, Date = dinner,
+            EndTime = dinner.AddMinutes(60), Seats = 2, BookingRef = "D1",
+        });
+        db.SaveChanges();
+
+        AvailabilityResponseDto result = await svc.GetAvailabilityAsync(
+            1, new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc), 2);
+
+        // 11:30 lunch lasts 360 minutes, running through the gap and into dinner; it is
+        // still a valid lunch slot, and only conflicts with the dinner booking by table overlap.
+        TimeSlotDto lunch = result.Slots.Single(s => s.Time == "11:30");
+        Assert.True(lunch.IsAvailable);
+        Assert.DoesNotContain(1, lunch.AvailableTableIds);
+        Assert.Contains(2, lunch.AvailableTableIds);
+    }
 }

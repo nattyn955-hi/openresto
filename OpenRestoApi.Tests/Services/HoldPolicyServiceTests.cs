@@ -519,6 +519,69 @@ public class HoldPolicyServiceTests
     }
 
 
+    // ── Split opening periods ──────────────────────────────────────────────────
+
+    private const string SplitHoursJson =
+        """{"1":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"2":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"3":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"4":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"5":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"6":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"7":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]}}""";
+
+    private static HoldPolicyService SeedSplitDay(AppDbContext db)
+        => SeedAllDay(db, r =>
+        {
+            r.OpenTime = "11:00";
+            r.CloseTime = "23:00";
+            r.OpenHoursJson = SplitHoursJson;
+        });
+
+    [Fact]
+    public async Task ValidateAsync_ReturnsRejected_InTheMiddayGapOfASplitDay()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(ValidateAsync_ReturnsRejected_InTheMiddayGapOfASplitDay));
+        HoldPolicyService svc = SeedSplitDay(db);
+
+        DateTime gap = DateTime.UtcNow.Date.AddDays(1).AddHours(16);
+        HoldPolicyResult result = await svc.ValidateAsync(1, 1, gap, seats: 2);
+
+        Assert.Equal(HoldPolicyStatus.Rejected, result.Status);
+        Assert.Equal(ErrorCodes.RestaurantClosedAtTime, result.Code);
+        Assert.Equal("The restaurant is closed at the requested time.", result.FailureMessage);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_EnforcesEachSplitPeriodsCutoff_AndNamesItsTime()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(ValidateAsync_EnforcesEachSplitPeriodsCutoff_AndNamesItsTime));
+        HoldPolicyService svc = SeedSplitDay(db);
+
+        DateTime lunchAfterCutoff = DateTime.UtcNow.Date.AddDays(1).AddHours(14).AddMinutes(30);
+        DateTime dinnerAfterCutoff = DateTime.UtcNow.Date.AddDays(1).AddHours(22).AddMinutes(30);
+        HoldPolicyResult lunch = await svc.ValidateAsync(1, 1, lunchAfterCutoff, seats: 2);
+        HoldPolicyResult dinner = await svc.ValidateAsync(1, 1, dinnerAfterCutoff, seats: 2);
+
+        Assert.Equal(HoldPolicyStatus.Rejected, lunch.Status);
+        Assert.Equal(ErrorCodes.RestaurantPastLastBooking, lunch.Code);
+        Assert.Equal("14:00", lunch.Args!["time"]);
+        Assert.Equal("The last booking for that day is at 14:00. Please choose an earlier time.", lunch.FailureMessage);
+        Assert.Equal(HoldPolicyStatus.Rejected, dinner.Status);
+        Assert.Equal(ErrorCodes.RestaurantPastLastBooking, dinner.Code);
+        Assert.Equal("22:00", dinner.Args!["time"]);
+        Assert.Equal("The last booking for that day is at 22:00. Please choose an earlier time.", dinner.FailureMessage);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ReturnsEligible_AtEachSplitPeriodsCutoff()
+    {
+        using AppDbContext db = TestDbFactory.Create(nameof(ValidateAsync_ReturnsEligible_AtEachSplitPeriodsCutoff));
+        HoldPolicyService svc = SeedSplitDay(db);
+
+        DateTime lunchCutoff = DateTime.UtcNow.Date.AddDays(1).AddHours(14);
+        DateTime dinnerCutoff = DateTime.UtcNow.Date.AddDays(1).AddHours(22);
+        HoldPolicyResult lunch = await svc.ValidateAsync(1, 1, lunchCutoff, seats: 2);
+        HoldPolicyResult dinner = await svc.ValidateAsync(1, 1, dinnerCutoff, seats: 2);
+
+        Assert.Equal(HoldPolicyStatus.Eligible, lunch.Status);
+        Assert.Equal(HoldPolicyStatus.Eligible, dinner.Status);
+    }
+
     // ── Date exceptions (#521) and online booking limits (#522) ───────────────
 
     private static HoldPolicyService SeedAllDay(AppDbContext db, Action<Restaurant> configure)

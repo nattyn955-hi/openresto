@@ -35,51 +35,55 @@ public sealed class AvailabilityService(
             return NoSlots(restaurantId, bookingDate);
         }
 
-        (DateTime localStart, DateTime localEnd) = ServiceWindowHelper.LocalWindowFor(restaurant, localDate);
-        DateTime lastStart = LastBookableStart(restaurant, localDate, localEnd);
+        IReadOnlyList<ResolvedServicePeriod> periods = ServiceWindowHelper.ScheduleFor(restaurant, localDate).Periods;
         var reservations = new UnitReservations(restaurant, activeBookings);
         List<Table> eligibleTables = EligibleTables(restaurant, seats);
         List<TableGroup> eligibleGroups = EligibleGroups(restaurant, seats);
         int durationMinutes = BookingDuration.For(restaurant, seats);
+        int intervalMinutes = SlotInterval(restaurant);
 
         var slots = new List<TimeSlotDto>();
-        for (DateTime current = localStart; current < localEnd && current <= lastStart; current = current.AddMinutes(SlotInterval(restaurant)))
+        foreach (ResolvedServicePeriod period in periods)
         {
-            if (SkippedByClockChange(current, tz))
+            DateTime lastStart = LastBookableStart(period);
+            for (DateTime current = period.Start; current < period.End && current <= lastStart; current = current.AddMinutes(intervalMinutes))
             {
-                continue;
+                if (SkippedByClockChange(current, tz))
+                {
+                    continue;
+                }
+
+                DateTime slotUtc = TimeZoneInfo.ConvertTimeToUtc(current, tz);
+
+                // A pause closes the slots inside its window only; later sittings — including
+                // later today — stay bookable. A slot inside the minimum notice, or one this party
+                // would push over the cover cap, is closed the same way.
+                if (restaurant.IsPausedFor(slotUtc)
+                    || restaurant.IsInsideBookingNotice(slotUtc, nowUtc)
+                    || !HasPacingRoom(restaurant, activeBookings, slotUtc, seats))
+                {
+                    slots.Add(ClosedSlot(current));
+                    continue;
+                }
+
+                List<int> availableTableIds = eligibleTables
+                    .Where(t => IsTableFree(t.Id, reservations, slotUtc, durationMinutes))
+                    .Select(t => t.Id)
+                    .ToList();
+                List<int> availableGroupIds = eligibleGroups
+                    .Where(g => IsGroupFree(g, reservations, slotUtc, durationMinutes))
+                    .Select(g => g.Id)
+                    .ToList();
+
+                slots.Add(new TimeSlotDto
+                {
+                    Time = FormatSlotTime(current),
+                    IsAvailable = availableTableIds.Count > 0 || availableGroupIds.Count > 0,
+                    AvailableTableIds = availableTableIds,
+                    AvailableGroupIds = availableGroupIds,
+                    Category = GetCategory(current)
+                });
             }
-
-            DateTime slotUtc = TimeZoneInfo.ConvertTimeToUtc(current, tz);
-
-            // A pause closes the slots inside its window only; later sittings — including
-            // later today — stay bookable. A slot inside the minimum notice, or one this party
-            // would push over the cover cap, is closed the same way.
-            if (restaurant.IsPausedFor(slotUtc)
-                || restaurant.IsInsideBookingNotice(slotUtc, nowUtc)
-                || !HasPacingRoom(restaurant, activeBookings, slotUtc, seats))
-            {
-                slots.Add(ClosedSlot(current));
-                continue;
-            }
-
-            List<int> availableTableIds = eligibleTables
-                .Where(t => IsTableFree(t.Id, reservations, slotUtc, durationMinutes))
-                .Select(t => t.Id)
-                .ToList();
-            List<int> availableGroupIds = eligibleGroups
-                .Where(g => IsGroupFree(g, reservations, slotUtc, durationMinutes))
-                .Select(g => g.Id)
-                .ToList();
-
-            slots.Add(new TimeSlotDto
-            {
-                Time = FormatSlotTime(current),
-                IsAvailable = availableTableIds.Count > 0 || availableGroupIds.Count > 0,
-                AvailableTableIds = availableTableIds,
-                AvailableGroupIds = availableGroupIds,
-                Category = GetCategory(current)
-            });
         }
 
         return new AvailabilityResponseDto
@@ -113,8 +117,8 @@ public sealed class AvailabilityService(
     /// <seealso>AvailabilityServiceTests.GetAvailabilityAsync_OffersTheSlotAtTheLastBookingTime</seealso>
     /// <seealso>AvailabilityServiceTests.GetAvailabilityAsync_OffersNoSlotAfterTheLastBookingTime</seealso>
     /// <seealso>AvailabilityServiceTests.GetAvailabilityAsync_OffersSlotsUpToClose_WhenNoLastBookingTimeIsSet</seealso>
-    private static DateTime LastBookableStart(Restaurant restaurant, DateTime localDate, DateTime localEnd)
-        => ServiceWindowHelper.LastBookingCutoffFor(restaurant, localDate) ?? localEnd;
+    private static DateTime LastBookableStart(ResolvedServicePeriod period)
+        => period.LastBookingCutoff ?? period.End;
 
     /// <summary>
     /// Whether the grid has anything to offer <paramref name="seats"/> guests on

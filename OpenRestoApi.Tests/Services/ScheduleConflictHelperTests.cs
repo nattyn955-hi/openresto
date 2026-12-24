@@ -243,6 +243,35 @@ public class ScheduleConflictHelperTests
         Assert.Equal(ScheduleConflictReason.None, ScheduleConflictHelper.Evaluate(r, MondayAt(14)));
     }
 
+    private const string SplitWeekJson =
+        """{"1":{"periods":[{"open":"11:00","close":"15:00","lastBooking":"14:00"},{"open":"17:00","close":"23:00","lastBooking":"22:00"}]},"7":{"periods":[{"open":"11:00","close":"15:00"},{"open":"18:00","close":"02:00"}]}}""";
+
+    [Fact]
+    public void Evaluate_FlagsSittingInTheMiddayGapOfASplitDay()
+    {
+        Assert.Equal(
+            ScheduleConflictReason.OutsideHours,
+            ScheduleConflictHelper.Evaluate(Restaurant(openHoursJson: SplitWeekJson), MondayAt(16)));
+    }
+
+    [Fact]
+    public void Evaluate_KeepsSittingInEachSplitPeriod()
+    {
+        Restaurant restaurant = Restaurant(openHoursJson: SplitWeekJson);
+
+        Assert.Equal(ScheduleConflictReason.None, ScheduleConflictHelper.Evaluate(restaurant, MondayAt(12)));
+        Assert.Equal(ScheduleConflictReason.None, ScheduleConflictHelper.Evaluate(restaurant, MondayAt(19)));
+    }
+
+    [Fact]
+    public void Evaluate_KeepsAfterMidnightTailOfAnOvernightSplitPeriod()
+    {
+        // Sunday's split day ends with 18:00–02:00, so Monday 00:30 still belongs to Sunday's service.
+        Assert.Equal(
+            ScheduleConflictReason.None,
+            ScheduleConflictHelper.Evaluate(Restaurant(openHoursJson: SplitWeekJson), MondayAt(0, 30)));
+    }
+
     [Fact]
     public void Evaluate_KeepsSittingOnAWalkInOnlyDate()
     {

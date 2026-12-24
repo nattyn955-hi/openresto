@@ -48,24 +48,45 @@ public static class CoverPacing
 
     /// <summary>
     /// The start of the availability slot <paramref name="bookingUtc"/> falls in. The grid runs
-    /// from the opening of the service the sitting belongs to, so a sitting after midnight is
-    /// measured from the previous day's opening. A client that posts an off-grid time still lands
-    /// in the slot availability counts it against.
+    /// from the opening of the service period covering the sitting, so an after-midnight sitting
+    /// is measured from the previous day's period opening and each split period starts its own
+    /// grid. A client that posts an off-grid time still lands in the slot availability counts it
+    /// against.
     /// </summary>
     /// <seealso>CoverPacingTests.SlotStartUtc_FloorsAnOffGridTimeToItsSlot</seealso>
     /// <seealso>CoverPacingTests.SlotStartUtc_MeasuresAnAfterMidnightSittingFromThePreviousOpening</seealso>
     public static DateTime SlotStartUtc(Restaurant restaurant, DateTime bookingUtc)
     {
         DateTime local = TimeZoneHelper.ConvertUtcToLocal(bookingUtc, restaurant.Timezone);
-        DateTime open = ServiceWindowHelper.LocalWindowFor(restaurant, local.Date).Start;
-        if (local < open)
-        {
-            DateTime dayBefore = local.Date.AddDays(-1);
-            open = ServiceWindowHelper.LocalWindowFor(restaurant, dayBefore).Start;
-        }
+        DateTime open = ServiceWindowHelper.ServicePeriodAt(restaurant, bookingUtc) is ResolvedServicePeriod period
+            ? period.Start
+            : FallbackOpeningFor(restaurant, local);
 
         int interval = AvailabilityService.SlotInterval(restaurant);
         int steps = (int)Math.Floor((local - open).TotalMinutes / interval);
         return TimeZoneHelper.ConvertLocalToUtc(open.AddMinutes(steps * interval), restaurant.Timezone);
+    }
+
+    /// <summary>
+    /// Deterministic grid anchor for a booking that no current period covers (for example one
+    /// left behind by an older schedule): today's first opening, or yesterday's when the sitting
+    /// falls before today's first opening, mirroring the single-window behaviour.
+    /// </summary>
+    private static DateTime FallbackOpeningFor(Restaurant restaurant, DateTime local)
+    {
+        DaySchedule today = ServiceWindowHelper.ScheduleFor(restaurant, local.Date);
+        DateTime open = today.Periods.Count > 0
+            ? today.Periods[0].Start
+            : ServiceWindowHelper.LocalWindowFor(restaurant, local.Date).Start;
+        if (local < open)
+        {
+            DateTime dayBefore = local.Date.AddDays(-1);
+            DaySchedule yesterday = ServiceWindowHelper.ScheduleFor(restaurant, dayBefore);
+            open = yesterday.Periods.Count > 0
+                ? yesterday.Periods[0].Start
+                : ServiceWindowHelper.LocalWindowFor(restaurant, dayBefore).Start;
+        }
+
+        return open;
     }
 }

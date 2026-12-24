@@ -63,6 +63,35 @@ public class CoverPacingTests
     }
 
     [Fact]
+    public void SlotStartUtc_AnchorsEachSplitPeriodAtItsOwnOpening()
+    {
+        Restaurant restaurant = Paced();
+        restaurant.DateExceptionsJson = """
+            [{"date":"2026-10-10","type":"specialHours","periods":[
+                {"open":"11:00","close":"15:00"},
+                {"open":"17:15","close":"23:00"}]}]
+            """;
+        DateTime dinner = new(2026, 10, 10, 19, 5, 0, DateTimeKind.Utc);
+
+        // Dinner's grid runs 17:15, 17:45, 18:15, 18:45, not on the hour like lunch's 11:00.
+        Assert.Equal(new DateTime(2026, 10, 10, 18, 45, 0, DateTimeKind.Utc), CoverPacing.SlotStartUtc(restaurant, dinner));
+    }
+
+    [Fact]
+    public void SlotStartUtc_MeasuresAnOvernightSplitTailFromItsPeriodsOpening()
+    {
+        Restaurant restaurant = Paced();
+        restaurant.DateExceptionsJson = """
+            [{"date":"2026-10-10","type":"specialHours","periods":[
+                {"open":"11:00","close":"15:00"},
+                {"open":"18:15","close":"02:00"}]}]
+            """;
+        DateTime afterMidnight = new(2026, 10, 11, 0, 50, 0, DateTimeKind.Utc);
+
+        Assert.Equal(new DateTime(2026, 10, 11, 0, 45, 0, DateTimeKind.Utc), CoverPacing.SlotStartUtc(restaurant, afterMidnight));
+    }
+
+    [Fact]
     public void CoversBySlot_GroupsStartsIntoTheirSlots()
     {
         Booking[] bookings = [At(Seven.AddMinutes(45), 2), At(Seven, 4), At(Seven.AddMinutes(20), 3), At(Seven, 5, cancelled: true)];
