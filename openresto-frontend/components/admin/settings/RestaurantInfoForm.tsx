@@ -169,6 +169,22 @@ export function RestaurantInfoForm({
     });
   };
 
+  const addPeriod = (day: number) => {
+    setWeekHours((prev) => {
+      const current = prev[day];
+      const existing = current.periods?.length
+        ? current.periods
+        : [{ open: current.open, close: current.close, lastBooking: current.lastBooking }];
+      return {
+        ...prev,
+        [day]: {
+          ...current,
+          periods: [...existing, { open: "18:00", close: "22:00", lastBooking: null }],
+        },
+      };
+    });
+  };
+
   const copyHoursToAllDays = (day: number) => {
     const source = weekHours[day];
     setWeekHours(() => {
@@ -451,6 +467,7 @@ export function RestaurantInfoForm({
         onSetLastBookingTime={setLastBookingTime}
         onSetDayHours={setDayHours}
         onCopyHoursToAllDays={copyHoursToAllDays}
+        onAddPeriod={addPeriod}
         onToggleDay={toggleDay}
         borderColor={borderColor}
         mutedColor={mutedColor}

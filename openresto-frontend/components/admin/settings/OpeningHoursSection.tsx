@@ -37,6 +37,7 @@ export interface OpeningHoursSectionProps {
   onSetLastBookingTime: (t: string | null) => void;
   onSetDayHours: (day: number, patch: Partial<DayHoursState>) => void;
   onCopyHoursToAllDays: (day: number) => void;
+  onAddPeriod: (day: number) => void;
   onToggleDay: (day: number) => void;
   // Theme values (presentational).
   borderColor: string;
@@ -65,6 +66,7 @@ export function OpeningHoursSection({
   onSetCloseTime,
   onSetLastBookingTime,
   onSetDayHours,
+  onAddPeriod,
   onCopyHoursToAllDays,
   onToggleDay,
   borderColor,
@@ -276,6 +278,16 @@ export function OpeningHoursSection({
                             )}
                           />
                         </View>
+                        <Pressable
+                          onPress={() => onAddPeriod(day)}
+                          testID={`add-period-${day}`}
+                          accessibilityRole="button"
+                          accessibilityLabel="Add period"
+                        >
+                          <ThemedText style={[styles.lastBookingLabel, { color: primaryColor }]}>
+                            + Add period
+                          </ThemedText>
+                        </Pressable>
                         <Pressable
                           onPress={() => onCopyHoursToAllDays(day)}
                           testID={`copy-hours-${day}`}

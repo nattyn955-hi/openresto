@@ -100,6 +100,7 @@ describe("OpeningHoursSection", () => {
     onSetDayHours: jest.fn(),
     onCopyHoursToAllDays: jest.fn(),
     onToggleDay: jest.fn(),
+    onAddPeriod: jest.fn(),
     ...theme,
   };
 
