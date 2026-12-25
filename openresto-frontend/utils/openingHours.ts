@@ -1,4 +1,4 @@
-import { DateExceptionDto, DayHoursDto } from "@/api/restaurants";
+import { DateExceptionDto, DayHoursDto, ServicePeriodDto } from "@/api/restaurants";
 import { formatTimeMinutes, MINUTES_PER_DAY, parseTimeMinutes } from "@/utils/clockTime";
 import { getDateException } from "@/utils/dateExceptions";
 import { getActiveLocale } from "@/utils/locale";
@@ -30,11 +30,37 @@ export function getHoursForDay(
   restaurant: HoursSource,
   isoDay: number
 ): { open: string; close: string } {
-  const entry = restaurant.openHours?.find((h) => h.day === isoDay);
+  const [first] = getPeriodsForDay(restaurant, isoDay);
   return {
-    open: entry?.open ?? restaurant.openTime ?? DEFAULT_OPEN,
-    close: entry?.close ?? restaurant.closeTime ?? DEFAULT_CLOSE,
+    open: first.open ?? restaurant.openTime ?? DEFAULT_OPEN,
+    close: first.close ?? restaurant.closeTime ?? DEFAULT_CLOSE,
   };
+}
+
+/**
+ * All opening periods for an ISO day: the day's `periods` when it is split, otherwise a single
+ * period built from the day's legacy `open`/`close`/`lastBooking` (or the restaurant-wide
+ * `openTime`/`closeTime` when the day has no entry). Each period carries its own
+ * last-booking cutoff.
+ *
+ * Mirrors `OpeningHours.GetPeriodsForDay` on the server.
+ */
+export function getPeriodsForDay(restaurant: HoursSource, isoDay: number): ServicePeriodDto[] {
+  const entry = restaurant.openHours?.find((h) => h.day === isoDay);
+  if (entry?.periods && entry.periods.length > 0) {
+    return entry.periods.map((p) => ({
+      open: p.open ?? "",
+      close: p.close ?? "",
+      lastBooking: p.lastBooking ?? null,
+    }));
+  }
+  return [
+    {
+      open: entry?.open ?? restaurant.openTime ?? DEFAULT_OPEN,
+      close: entry?.close ?? restaurant.closeTime ?? DEFAULT_CLOSE,
+      lastBooking: entry?.lastBooking ?? null,
+    },
+  ];
 }
 
 /**
@@ -42,12 +68,14 @@ export function getHoursForDay(
  * resolved week carries one, else the restaurant-wide `lastBookingTime`, else null, which means
  * bookings run up to closing time. Mirrors `OpeningHours.GetLastBookingForDay` on the server.
  *
+ * On a split day this is the first period's cutoff for legacy clients; use `getPeriodsForDay`
+ * for every period's cutoff.
+ *
  * @see [openingHours.test.ts](../tests/utils/openingHours.test.ts) — pins the day's own value
  * over the restaurant-wide one, and null when neither is set.
  */
 export function getLastBookingForDay(restaurant: HoursSource, isoDay: number): string | null {
-  const entry = restaurant.openHours?.find((h) => h.day === isoDay);
-  return entry?.lastBooking || restaurant.lastBookingTime || null;
+  return getPeriodsForDay(restaurant, isoDay)[0].lastBooking || restaurant.lastBookingTime || null;
 }
 
 /**
@@ -60,7 +88,9 @@ export function getLastBookingForDay(restaurant: HoursSource, isoDay: number): s
  */
 export function getLastBookingForDate(restaurant: HoursSource, date: string): string | null {
   const exception = getDateException(restaurant, date);
-  if (exception?.type === "specialHours") return exception.lastBooking || null;
+  if (exception?.type === "specialHours") {
+    return getPeriodsForDate(restaurant, date)[0].lastBooking || null;
+  }
   return getLastBookingForDay(restaurant, getIsoDayFromDateString(date));
 }
 
@@ -79,6 +109,13 @@ export function isWithinServiceWindow(open: string, close: string, time: string)
   const t = parseTimeMinutes(time);
   if (o === c) return true;
   return c < o ? t >= o || t < c : t >= o && t < c;
+}
+
+export function isWithinAnyPeriod(periods: ServicePeriodDto[], time: string): boolean {
+  return periods.some(
+    (period) =>
+      period.open && period.close && isWithinServiceWindow(period.open, period.close, time)
+  );
 }
 
 const timesBetween = (from: number, to: number): string[] => {
@@ -161,10 +198,34 @@ export function getHoursForDate(
   date: string
 ): { open: string; close: string } {
   const exception = getDateException(restaurant, date);
-  if (exception?.type === "specialHours" && exception.open && exception.close) {
-    return { open: exception.open, close: exception.close };
+  if (exception?.type === "specialHours") {
+    const [first] = getPeriodsForDate(restaurant, date);
+    if (first.open && first.close) return { open: first.open, close: first.close };
   }
   return getHoursForDay(restaurant, getIsoDayFromDateString(date));
+}
+
+export function getPeriodsForDate(restaurant: HoursSource, date: string): ServicePeriodDto[] {
+  const exception = getDateException(restaurant, date);
+  if (exception?.type === "specialHours") {
+    if (exception.periods && exception.periods.length > 0) {
+      return exception.periods.map((p) => ({
+        open: p.open ?? "",
+        close: p.close ?? "",
+        lastBooking: p.lastBooking ?? null,
+      }));
+    }
+    if (exception.open && exception.close) {
+      return [
+        {
+          open: exception.open,
+          close: exception.close,
+          lastBooking: exception.lastBooking ?? null,
+        },
+      ];
+    }
+  }
+  return getPeriodsForDay(restaurant, getIsoDayFromDateString(date));
 }
 
 /**

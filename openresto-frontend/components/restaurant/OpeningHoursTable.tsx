@@ -4,7 +4,12 @@ import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { RestaurantDto } from "@/api/restaurants";
-import { getHoursForDay, getLastBookingForDay, parseOpenDays } from "@/utils/openingHours";
+import {
+  getLastBookingForDay,
+  getPeriodsForDate,
+  getPeriodsForDay,
+  parseOpenDays,
+} from "@/utils/openingHours";
 import { isWalkInOnlyOnDay } from "@/utils/walkIn";
 import { upcomingDateExceptions } from "@/utils/dateExceptions";
 import { getRestaurantDate, getRestaurantNow } from "@/utils/restaurantTime";
@@ -62,13 +67,13 @@ export default function OpeningHoursTable({ restaurant }: { restaurant: Restaura
         {DAY_KEYS.map((dayKey, idx) => {
           const label = t(`restaurant.openingHours.${dayKey}`);
           const isoDay = idx + 1;
-          const { open, close } = getHoursForDay(restaurant, isoDay);
+          const periods = getPeriodsForDay(restaurant, isoDay);
           const isOpenDay = openDays.includes(isoDay);
           const isToday = isoDay === todayIsoDay;
           const walkInToday = isWalkInOnlyOnDay(restaurant, isoDay);
           // The hours stay the real hours; the cutoff is a second line, and only where a guest
-          // could book online at all.
-          const lastBooking =
+          // could book online at all. Single-period days keep the restaurant-wide cutoff fallback.
+          const legacyLastBooking =
             isOpenDay && !walkInToday ? getLastBookingForDay(restaurant, isoDay) : null;
 
           return (
@@ -101,20 +106,35 @@ export default function OpeningHoursTable({ restaurant }: { restaurant: Restaura
               <View style={styles.hoursCell}>
                 {isOpenDay ? (
                   <View style={styles.hoursColumn}>
-                    <ThemedText
-                      style={[
-                        styles.hoursText,
-                        isToday && { color: colors.text, fontWeight: "600" },
-                        !isToday && { color: colors.muted },
-                      ]}
-                    >
-                      {open} – {close}
-                    </ThemedText>
-                    {lastBooking && (
-                      <ThemedText style={[styles.lastBookingText, { color: colors.muted }]}>
-                        {t("restaurant.openingHours.lastBooking", { time: lastBooking })}
-                      </ThemedText>
-                    )}
+                    {periods.map((period, periodIdx) => {
+                      const lastBooking =
+                        isOpenDay && !walkInToday
+                          ? periods.length === 1
+                            ? period.lastBooking || legacyLastBooking
+                            : period.lastBooking || null
+                          : null;
+                      return (
+                        <View
+                          key={`${period.open}-${period.close}-${periodIdx}`}
+                          style={[styles.periodGroup, periodIdx > 0 && styles.periodGap]}
+                        >
+                          <ThemedText
+                            style={[
+                              styles.hoursText,
+                              isToday && { color: colors.text, fontWeight: "600" },
+                              !isToday && { color: colors.muted },
+                            ]}
+                          >
+                            {period.open} – {period.close}
+                          </ThemedText>
+                          {lastBooking && (
+                            <ThemedText style={[styles.lastBookingText, { color: colors.muted }]}>
+                              {t("restaurant.openingHours.lastBooking", { time: lastBooking })}
+                            </ThemedText>
+                          )}
+                        </View>
+                      );
+                    })}
                   </View>
                 ) : (
                   <ThemedText style={[styles.closedText, { color: colors.muted }]}>
@@ -158,40 +178,58 @@ export default function OpeningHoursTable({ restaurant }: { restaurant: Restaura
               {t("restaurant.openingHours.upcomingDatesTitle")}
             </ThemedText>
           </View>
-          {upcomingDates.map((entry, idx) => (
-            <View
-              key={entry.date}
-              style={[
-                styles.row,
-                idx < upcomingDates.length - 1 && {
-                  borderBottomWidth: 1,
-                  borderBottomColor: colors.border,
-                },
-              ]}
-              testID={`upcoming-date-${entry.date}`}
-            >
-              <View style={styles.dayCell}>
-                <ThemedText style={styles.dayText}>{fmtDateString(entry.date)}</ThemedText>
-              </View>
-              <View style={styles.hoursCell}>
-                <View style={styles.hoursColumn}>
-                  <ThemedText
-                    style={[
-                      entry.type === "specialHours" ? styles.hoursText : styles.closedText,
-                      { color: colors.muted },
-                    ]}
-                  >
-                    {dateDetail(entry)}
-                  </ThemedText>
-                  {entry.type === "specialHours" && entry.lastBooking && (
-                    <ThemedText style={[styles.lastBookingText, { color: colors.muted }]}>
-                      {t("restaurant.openingHours.lastBooking", { time: entry.lastBooking })}
-                    </ThemedText>
-                  )}
+          {upcomingDates.map((entry, idx) => {
+            const datePeriods =
+              entry.type === "specialHours" ? getPeriodsForDate(restaurant, entry.date) : [];
+            return (
+              <View
+                key={entry.date}
+                style={[
+                  styles.row,
+                  idx < upcomingDates.length - 1 && {
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.border,
+                  },
+                ]}
+                testID={`upcoming-date-${entry.date}`}
+              >
+                <View style={styles.dayCell}>
+                  <ThemedText style={styles.dayText}>{fmtDateString(entry.date)}</ThemedText>
+                </View>
+                <View style={styles.hoursCell}>
+                  <View style={styles.hoursColumn}>
+                    {entry.type === "specialHours" ? (
+                      datePeriods.map((period, periodIdx) => {
+                        const lastBooking =
+                          datePeriods.length === 1
+                            ? period.lastBooking || entry.lastBooking || null
+                            : period.lastBooking || null;
+                        return (
+                          <View
+                            key={`${period.open}-${period.close}-${periodIdx}`}
+                            style={[styles.periodGroup, periodIdx > 0 && styles.periodGap]}
+                          >
+                            <ThemedText style={[styles.hoursText, { color: colors.muted }]}>
+                              {period.open} – {period.close}
+                            </ThemedText>
+                            {lastBooking && (
+                              <ThemedText style={[styles.lastBookingText, { color: colors.muted }]}>
+                                {t("restaurant.openingHours.lastBooking", { time: lastBooking })}
+                              </ThemedText>
+                            )}
+                          </View>
+                        );
+                      })
+                    ) : (
+                      <ThemedText style={[styles.closedText, { color: colors.muted }]}>
+                        {dateDetail(entry)}
+                      </ThemedText>
+                    )}
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </ThemedView>
       )}
     </>

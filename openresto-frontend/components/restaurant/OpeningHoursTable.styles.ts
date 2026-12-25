@@ -41,6 +41,12 @@ export const styles = StyleSheet.create({
   hoursColumn: {
     alignItems: "flex-end",
   },
+  periodGroup: {
+    alignItems: "flex-end",
+  },
+  periodGap: {
+    marginTop: 4,
+  },
   hoursText: {
     fontSize: 14,
     fontVariant: ["tabular-nums"],

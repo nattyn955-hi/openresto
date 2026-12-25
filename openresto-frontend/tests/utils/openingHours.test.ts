@@ -2,6 +2,9 @@ import { setActiveLocale } from "@/utils/locale";
 import {
   bookingTimePickerBounds,
   getHoursForDay,
+  getPeriodsForDay,
+  getPeriodsForDate,
+  isWithinAnyPeriod,
   getHoursForDate,
   getIsoDayFromDateString,
   getLastBookingForDate,
@@ -418,5 +421,64 @@ describe("localized weekday labels", () => {
         new Date(Date.UTC(2026, 0, 8))
       )
     );
+  });
+});
+
+describe("split opening hours", () => {
+  const splitRestaurant = {
+    openTime: "09:00",
+    closeTime: "22:00",
+    openHours: [
+      {
+        day: 1,
+        open: "11:00",
+        close: "22:00",
+        periods: [
+          { open: "11:00", close: "14:30", lastBooking: "14:00" },
+          { open: "17:30", close: "22:00", lastBooking: "21:15" },
+        ],
+      },
+    ],
+  };
+
+  it("returns multiple periods when present and falls back to a single period otherwise", () => {
+    expect(getPeriodsForDay(splitRestaurant, 1)).toEqual([
+      { open: "11:00", close: "14:30", lastBooking: "14:00" },
+      { open: "17:30", close: "22:00", lastBooking: "21:15" },
+    ]);
+    expect(getPeriodsForDay(splitRestaurant, 2)).toEqual([
+      { open: "09:00", close: "22:00", lastBooking: null },
+    ]);
+  });
+
+  it("checks whether a time is inside any period", () => {
+    const periods = getPeriodsForDay(splitRestaurant, 1);
+    expect(isWithinAnyPeriod(periods, "12:00")).toBe(true);
+    expect(isWithinAnyPeriod(periods, "15:30")).toBe(false);
+    expect(isWithinAnyPeriod(periods, "19:00")).toBe(true);
+  });
+
+  it("resolves periods for a calendar date including specialHours periods", () => {
+    const special = {
+      ...splitRestaurant,
+      dateExceptions: [
+        {
+          date: "2026-12-26",
+          type: "specialHours" as const,
+          periods: [
+            { open: "12:00", close: "15:00", lastBooking: "14:30" },
+            { open: "18:00", close: "23:00", lastBooking: "22:00" },
+          ],
+        },
+      ],
+    };
+    expect(getPeriodsForDate(special, "2026-12-26")).toEqual([
+      { open: "12:00", close: "15:00", lastBooking: "14:30" },
+      { open: "18:00", close: "23:00", lastBooking: "22:00" },
+    ]);
+    expect(getPeriodsForDate(special, "2026-12-28")).toEqual([
+      { open: "11:00", close: "14:30", lastBooking: "14:00" },
+      { open: "17:30", close: "22:00", lastBooking: "21:15" },
+    ]);
   });
 });

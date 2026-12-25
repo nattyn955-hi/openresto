@@ -1,7 +1,7 @@
 import { parseTimeMinutes } from "@/utils/clockTime";
 import { convertLocalToUtc } from "@/utils/date";
 import { isoDate } from "@/utils/formatters";
-import { getHoursForDate, isOpenOnDate, type HoursSource } from "@/utils/openingHours";
+import { getPeriodsForDate, isOpenOnDate, isWithinServiceWindow, type HoursSource } from "@/utils/openingHours";
 
 const shiftCalendarDate = (dateStr: string, deltaDays: number): string => {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -91,14 +91,15 @@ export class ServiceDateTime {
     hours: HoursSource,
     timezone?: string
   ): ServiceDateTime {
-    const dayHours = getHoursForDate(hours, serviceDate);
-    const open = parseTimeMinutes(dayHours.open);
-    const close = parseTimeMinutes(dayHours.close);
+    const periods = getPeriodsForDate(hours, serviceDate);
     const t = parseTimeMinutes(time);
-    const calendarDate =
-      !Number.isNaN(open) && !Number.isNaN(close) && !Number.isNaN(t) && close < open && t <= close
-        ? shiftCalendarDate(serviceDate, 1)
-        : serviceDate;
+    const rollsToNextDay = !Number.isNaN(t) && periods.some((period) => {
+      if (!period.open || !period.close) return false;
+      const open = parseTimeMinutes(period.open);
+      const close = parseTimeMinutes(period.close);
+      return !Number.isNaN(open) && !Number.isNaN(close) && close < open && t <= close;
+    });
+    const calendarDate = rollsToNextDay ? shiftCalendarDate(serviceDate, 1) : serviceDate;
     return new ServiceDateTime(toInstant(calendarDate, time, timezone), hours, timezone);
   }
 
@@ -127,31 +128,29 @@ export class ServiceDateTime {
     if (Number.isNaN(t)) return calendarDate;
 
     if (isOpenOnDate(this.hours, calendarDate)) {
-      const sameDay = getHoursForDate(this.hours, calendarDate);
-      const sameOpen = parseTimeMinutes(sameDay.open);
-      const sameClose = parseTimeMinutes(sameDay.close);
-      if (
-        sameOpen === sameClose ||
-        (sameClose > sameOpen && t >= sameOpen && t <= sameClose) ||
-        (sameClose < sameOpen && t >= sameOpen)
-      ) {
-        return calendarDate;
-      }
+      const periods = getPeriodsForDate(this.hours, calendarDate);
+      const matchesToday = periods.some((period) => {
+        if (!period.open || !period.close) return false;
+        const open = parseTimeMinutes(period.open);
+        const close = parseTimeMinutes(period.close);
+        if (Number.isNaN(open) || Number.isNaN(close)) return false;
+        if (open === close) return true;
+        if (close > open) return t >= open && t <= close;
+        return t >= open || isWithinServiceWindow(period.open, period.close, time);
+      });
+      if (matchesToday) return calendarDate;
     }
 
     const prevDate = shiftCalendarDate(calendarDate, -1);
     if (isOpenOnDate(this.hours, prevDate)) {
-      const prevHours = getHoursForDate(this.hours, prevDate);
-      const prevOpen = parseTimeMinutes(prevHours.open);
-      const prevClose = parseTimeMinutes(prevHours.close);
-      if (
-        !Number.isNaN(prevOpen) &&
-        !Number.isNaN(prevClose) &&
-        prevClose < prevOpen &&
-        t <= prevClose
-      ) {
-        return prevDate;
-      }
+      const prevPeriods = getPeriodsForDate(this.hours, prevDate);
+      const matchesPrevOvernight = prevPeriods.some((period) => {
+        if (!period.open || !period.close) return false;
+        const open = parseTimeMinutes(period.open);
+        const close = parseTimeMinutes(period.close);
+        return !Number.isNaN(open) && !Number.isNaN(close) && close < open && t <= close;
+      });
+      if (matchesPrevOvernight) return prevDate;
     }
 
     return calendarDate;

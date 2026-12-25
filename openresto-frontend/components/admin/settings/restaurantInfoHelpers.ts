@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { BookingRefFormat, DayHoursDto, RestaurantDto, TurnTimeDto } from "@/api/restaurants";
 import type { SelectOption } from "@/components/common/Select";
-import { getHoursForDay, getLastBookingForDay } from "@/utils/openingHours";
+import { getHoursForDay, getLastBookingForDay, getPeriodsForDay } from "@/utils/openingHours";
 import { hasDuplicateTurnTimes } from "@/utils/turnTimes";
 import { isValidEmail, isValidUrl, WEB_SCHEMES } from "@/utils/validation";
 import type { DayHoursState } from "./OpeningHoursSection";
@@ -164,9 +164,12 @@ export type WeekHours = Record<number, DayHoursState>;
 export function initialWeekHours(restaurant: RestaurantDto): WeekHours {
   const week: WeekHours = {};
   for (let day = 1; day <= 7; day++) {
+    const sourcePeriods = restaurant.openHours?.find((h) => h.day === day)?.periods;
+    const periods = getPeriodsForDay(restaurant, day);
     week[day] = {
       ...getHoursForDay(restaurant, day),
       lastBooking: getLastBookingForDay(restaurant, day),
+      ...(sourcePeriods && sourcePeriods.length > 0 ? { periods } : {}),
     };
   }
   return week;
@@ -177,6 +180,11 @@ export function initialWeekHours(restaurant: RestaurantDto): WeekHours {
  * missing one as "up to close", which is also what null means, so the two never disagree.
  */
 function dayEntry(day: number, hours: DayHoursState): DayHoursDto {
+  // A split day is sent as periods only: the server refuses mixing periods with the legacy
+  // open/close pair, while single-period days keep the legacy shape.
+  if (hours.periods && hours.periods.length > 0) {
+    return { day, periods: hours.periods };
+  }
   return hours.lastBooking
     ? { day, open: hours.open, close: hours.close, lastBooking: hours.lastBooking }
     : { day, open: hours.open, close: hours.close };
@@ -197,10 +205,13 @@ export function buildOpenHoursPayload(
 export function weekHoursFromPayload(openHours: DayHoursDto[]): WeekHours {
   const restored: WeekHours = {};
   for (const entry of openHours) {
+    const periods = entry.periods && entry.periods.length > 0 ? entry.periods : null;
+    const first = periods?.[0];
     restored[entry.day] = {
-      open: entry.open,
-      close: entry.close,
-      lastBooking: entry.lastBooking ?? null,
+      open: entry.open ?? first?.open ?? "",
+      close: entry.close ?? first?.close ?? "",
+      lastBooking: entry.lastBooking ?? first?.lastBooking ?? null,
+      ...(periods ? { periods } : {}),
     };
   }
   return restored;

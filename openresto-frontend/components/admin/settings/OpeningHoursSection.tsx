@@ -1,4 +1,5 @@
 import { View, Pressable } from "react-native";
+import type { ServicePeriodDto } from "@/api/restaurants";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@/components/themed-text";
 import TimePicker from "@/components/common/TimePicker";
@@ -11,7 +12,12 @@ import { styles } from "./OpeningHoursSection.styles";
 import { Icon } from "@/components/common/Icon";
 import { LastBookingPicker } from "./LastBookingPicker";
 
-export type DayHoursState = { open: string; close: string; lastBooking: string | null };
+export type DayHoursState = {
+  open: string;
+  close: string;
+  lastBooking: string | null;
+  periods?: ServicePeriodDto[] | null;
+};
 type WeekHours = Record<number, DayHoursState>;
 
 export interface OpeningHoursSectionProps {
