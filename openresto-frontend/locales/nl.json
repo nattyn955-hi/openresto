@@ -1501,7 +1501,9 @@
         "lastBookingShortLabel": "Laatste",
         "lastBookingUntilClose": "Tot sluitingstijd",
         "lastBookingDayLabel": "Laatste reserveringstijd voor {{day}}",
-        "lastBookingHint": "De laatste reserveringstijd is het laatste tijdstip waarop gasten online kunnen reserveren. De volledige openingstijden blijven zichtbaar."
+        "lastBookingHint": "De laatste reserveringstijd is het laatste tijdstip waarop gasten online kunnen reserveren. De volledige openingstijden blijven zichtbaar.",
+        "addPeriodLabel": "+ Periode toevoegen",
+        "removePeriodLabel": "Periode verwijderen"
       },
       "walkInPolicy": {
         "title": "Beleid vrije inloop",
@@ -2143,7 +2145,8 @@
         "onlinePartyHint": "Groepen buiten dit bereik wordt gevraagd contact op te nemen.",
         "blockedInvalidHorizon": "Aantal dagen vooruit moet een geheel getal van 0 t/m 365 zijn.",
         "blockedInvalidNotice": "Minimale voorbereidingstijd moet een geheel aantal minuten van 1 t/m 10080 zijn.",
-        "blockedInvalidPartyRange": "Online groepsgrootte moet tussen 1 en 50 liggen, met het minimum eerst."
+        "blockedInvalidPartyRange": "Online groepsgrootte moet tussen 1 en 50 liggen, met het minimum eerst.",
+        "blockedInvalidOpeningPeriods": "Openingsperioden moeten geldig zijn en mogen elkaar niet overlappen."
       },
       "accountRoute": {
         "title": "Account",

@@ -1501,7 +1501,9 @@
         "lastBookingShortLabel": "Últ.",
         "lastBookingUntilClose": "Hasta el cierre",
         "lastBookingDayLabel": "Hora de última reserva para {{day}}",
-        "lastBookingHint": "La última reserva es la hora de inicio más tardía que un cliente puede reservar en línea. Los clientes siguen viendo el horario completo; solo las franjas ofrecidas terminan antes."
+        "lastBookingHint": "La última reserva es la hora de inicio más tardía que un cliente puede reservar en línea. Los clientes siguen viendo el horario completo; solo las franjas ofrecidas terminan antes.",
+        "addPeriodLabel": "+ Añadir periodo",
+        "removePeriodLabel": "Eliminar periodo"
       },
       "walkInPolicy": {
         "title": "Política de acceso sin reserva",
@@ -2143,7 +2145,8 @@
         "onlinePartyHint": "A los grupos fuera de este rango se les pide que contacten.",
         "blockedInvalidHorizon": "Los días de antelación deben ser un número entero de 0 a 365.",
         "blockedInvalidNotice": "La antelación mínima debe ser un número entero de minutos de 1 a 10080.",
-        "blockedInvalidPartyRange": "El tamaño del grupo en línea debe ir de al menos 1 a como máximo 50, el más pequeño primero."
+        "blockedInvalidPartyRange": "El tamaño del grupo en línea debe ir de al menos 1 a como máximo 50, el más pequeño primero.",
+        "blockedInvalidOpeningPeriods": "Los periodos de apertura deben ser válidos y no pueden solaparse."
       },
       "accountRoute": {
         "title": "Cuenta",

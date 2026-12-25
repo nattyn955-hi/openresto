@@ -1583,3 +1583,77 @@ describe("RestaurantInfoForm", () => {
     await waitFor(() => expect(screen.getByTestId("date-exception-2099-12-25")).toBeTruthy());
   });
 });
+
+describe("RestaurantInfoForm split periods", () => {
+  const update = restaurantsApi.updateRestaurant as jest.Mock;
+  const onSaved = jest.fn();
+
+  const flush = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("adds a valid non-overlapping second period", async () => {
+    update.mockResolvedValue(mockRestaurant);
+    render(<RestaurantInfoForm restaurant={mockRestaurant} onSaved={onSaved} />);
+    fireEvent.press(screen.getByTestId("hours-mode-custom"));
+    fireEvent.press(screen.getByTestId("add-period-1"));
+    await flush();
+    const payload = update.mock.calls[0][1];
+    expect(payload.openHours[0]).toEqual({
+      day: 1,
+      periods: [
+        { open: "09:00", close: "14:30", lastBooking: null },
+        { open: "17:30", close: "22:00", lastBooking: null },
+      ],
+    });
+  });
+
+  it("does not create an overnight first period when adding to a late opening", async () => {
+    update.mockResolvedValue(mockRestaurant);
+    render(
+      <RestaurantInfoForm
+        restaurant={{ ...mockRestaurant, openTime: "17:30", closeTime: "22:00" }}
+        onSaved={onSaved}
+      />
+    );
+    fireEvent.press(screen.getByTestId("hours-mode-custom"));
+    fireEvent.press(screen.getByTestId("add-period-1"));
+    await flush();
+    const periods = update.mock.calls[0][1].openHours[0].periods;
+    expect(periods).toHaveLength(2);
+    expect(periods.every((p: { open: string; close: string }) => p.close > p.open)).toBe(true);
+    expect(periods[0].close <= periods[1].open).toBe(true);
+  });
+
+  it("removes a second period and sends the remaining one as a periods entry", async () => {
+    const splitWeek = [1, 2, 3, 4, 5, 6, 7].map((day) =>
+      day === 1
+        ? {
+            day,
+            periods: [
+              { open: "09:00", close: "14:30" },
+              { open: "17:30", close: "22:00" },
+            ],
+          }
+        : { day, open: "09:00", close: "22:00" }
+    );
+    const splitRestaurant = { ...mockRestaurant, openHours: splitWeek };
+    update.mockResolvedValue({
+      ...splitRestaurant,
+      openHours: splitWeek.map((entry) =>
+        entry.day === 1 ? { day: 1, open: "09:00", close: "14:30" } : entry
+      ),
+    });
+    render(<RestaurantInfoForm restaurant={splitRestaurant} onSaved={onSaved} />);
+    fireEvent.press(screen.getByTestId("remove-period-1-1"));
+    await flush();
+    expect(update.mock.calls[0][1].openHours[0]).toEqual({
+      day: 1,
+      periods: [{ open: "09:00", close: "14:30", lastBooking: null }],
+    });
+  });
+});

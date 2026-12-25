@@ -163,6 +163,43 @@ describe("OpeningHoursSection", () => {
     expect(baseProps.onSetDayHours).toHaveBeenCalledWith(1, { lastBooking: "20:00" });
   });
 
+  it("renders each split period and routes edits and removals by period index", () => {
+    const onSetDayPeriod = jest.fn();
+    const onRemovePeriod = jest.fn();
+    render(
+      <OpeningHoursSection
+        {...baseProps}
+        customHours={true}
+        weekHours={{
+          ...baseProps.weekHours,
+          1: {
+            open: "12:00",
+            close: "14:30",
+            lastBooking: "14:00",
+            periods: [
+              { open: "12:00", close: "14:30", lastBooking: "14:00" },
+              { open: "17:30", close: "22:30", lastBooking: "22:00" },
+            ],
+          },
+        }}
+        onSetDayPeriod={onSetDayPeriod}
+        onRemovePeriod={onRemovePeriod}
+      />
+    );
+
+    expect(screen.getByText("17:30")).toBeTruthy();
+    expect(screen.getByText("22:30")).toBeTruthy();
+    expect(screen.getAllByText("Pick Last")).toHaveLength(6);
+    fireEvent.press(screen.getAllByText("Pick Time")[0]);
+    expect(baseProps.onSetDayHours).toHaveBeenCalledWith(1, { open: "10:00" });
+    fireEvent.press(screen.getAllByText("Pick Time")[2]);
+    expect(onSetDayPeriod).toHaveBeenCalledWith(1, 1, { open: "10:00" });
+    fireEvent.press(screen.getAllByText("Pick Last")[1]);
+    expect(onSetDayPeriod).toHaveBeenCalledWith(1, 1, { lastBooking: "20:00" });
+    fireEvent.press(screen.getByTestId("remove-period-1-1"));
+    expect(onRemovePeriod).toHaveBeenCalledWith(1, 1);
+  });
+
   it("collapses when the header is pressed", () => {
     render(<OpeningHoursSection {...baseProps} />);
     expect(screen.getByText("Same every day")).toBeTruthy();

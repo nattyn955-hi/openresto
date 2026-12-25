@@ -1501,7 +1501,9 @@
         "lastBookingShortLabel": "Last",
         "lastBookingUntilClose": "Until close",
         "lastBookingDayLabel": "Last booking time for {{day}}",
-        "lastBookingHint": "Last booking is the latest start a guest can book online. Guests still see the full opening hours; only the slots offered stop earlier."
+        "lastBookingHint": "Last booking is the latest start a guest can book online. Guests still see the full opening hours; only the slots offered stop earlier.",
+        "addPeriodLabel": "+ Add period",
+        "removePeriodLabel": "Remove period"
       },
       "walkInPolicy": {
         "title": "Walk-in Policy",
@@ -2143,7 +2145,8 @@
         "onlinePartyHint": "Parties outside this range are asked to get in touch.",
         "blockedInvalidHorizon": "Days ahead must be a whole number from 0 to 365.",
         "blockedInvalidNotice": "Minimum notice must be a whole number of minutes from 1 to 10080.",
-        "blockedInvalidPartyRange": "Online party size must run from at least 1 to at most 50, smallest first."
+        "blockedInvalidPartyRange": "Online party size must run from at least 1 to at most 50, smallest first.",
+        "blockedInvalidOpeningPeriods": "Opening periods must be valid and must not overlap."
       },
       "accountRoute": {
         "title": "Account",

@@ -36,6 +36,8 @@ export interface OpeningHoursSectionProps {
   onSetCloseTime: (t: string) => void;
   onSetLastBookingTime: (t: string | null) => void;
   onSetDayHours: (day: number, patch: Partial<DayHoursState>) => void;
+  onSetDayPeriod?: (day: number, index: number, patch: Partial<DayHoursState>) => void;
+  onRemovePeriod?: (day: number, index: number) => void;
   onCopyHoursToAllDays: (day: number) => void;
   onAddPeriod: (day: number) => void;
   onToggleDay: (day: number) => void;
@@ -66,6 +68,8 @@ export function OpeningHoursSection({
   onSetCloseTime,
   onSetLastBookingTime,
   onSetDayHours,
+  onSetDayPeriod,
+  onRemovePeriod,
   onAddPeriod,
   onCopyHoursToAllDays,
   onToggleDay,
@@ -211,6 +215,16 @@ export function OpeningHoursSection({
                 const day = i + 1;
                 const active = openDays.includes(day);
                 const hours = weekHours[day];
+                const periods =
+                  hours.periods && hours.periods.length > 0
+                    ? hours.periods
+                    : [
+                        {
+                          open: hours.open,
+                          close: hours.close,
+                          lastBooking: hours.lastBooking,
+                        },
+                      ];
                 const dayState = active
                   ? t("admin.settings.openingHours.dayStateOpen")
                   : t("admin.settings.openingHours.dayStateClosed");
@@ -241,72 +255,100 @@ export function OpeningHoursSection({
                     </Pressable>
 
                     {active ? (
-                      <>
-                        <View style={styles.timeField}>
-                          <TimePicker
-                            selectedTime={hours.open}
-                            onSelect={(t) => onSetDayHours(day, { open: t })}
-                            minTime="00:00"
-                            maxTime="23:45"
-                          />
-                        </View>
-                        <ThemedText style={[styles.timeSeparator, { color: mutedColor }]}>
-                          –
-                        </ThemedText>
-                        <View style={styles.timeField}>
-                          <TimePicker
-                            selectedTime={hours.close}
-                            onSelect={(t) => onSetDayHours(day, { close: t })}
-                            minTime="00:00"
-                            maxTime="23:45"
-                          />
-                        </View>
-                        <ThemedText style={[styles.lastBookingLabel, { color: mutedColor }]}>
-                          {t("admin.settings.openingHours.lastBookingShortLabel")}
-                        </ThemedText>
-                        <View style={styles.timeField}>
-                          <LastBookingPicker
-                            open={hours.open}
-                            close={hours.close}
-                            value={hours.lastBooking}
-                            onChange={(next) => onSetDayHours(day, { lastBooking: next })}
-                            accessibilityLabel={t(
-                              "admin.settings.openingHours.lastBookingDayLabel",
+                      <View style={styles.periodGroup}>
+                        {periods.map((period, index) => {
+                          const periodOpen = period.open ?? "";
+                          const periodClose = period.close ?? "";
+                          const update =
+                            index === 0
+                              ? (patch: Partial<DayHoursState>) => onSetDayHours(day, patch)
+                              : (patch: Partial<DayHoursState>) =>
+                                  onSetDayPeriod?.(day, index, patch);
+                          return (
+                            <View key={index} style={styles.periodRow}>
+                              <View style={styles.timeField}>
+                                <TimePicker
+                                  selectedTime={periodOpen}
+                                  onSelect={(t) => update({ open: t })}
+                                  minTime="00:00"
+                                  maxTime="23:45"
+                                />
+                              </View>
+                              <ThemedText style={[styles.timeSeparator, { color: mutedColor }]}>
+                                –
+                              </ThemedText>
+                              <View style={styles.timeField}>
+                                <TimePicker
+                                  selectedTime={periodClose}
+                                  onSelect={(t) => update({ close: t })}
+                                  minTime="00:00"
+                                  maxTime="23:45"
+                                />
+                              </View>
+                              <ThemedText style={[styles.lastBookingLabel, { color: mutedColor }]}>
+                                {t("admin.settings.openingHours.lastBookingShortLabel")}
+                              </ThemedText>
+                              <View style={styles.timeField}>
+                                <LastBookingPicker
+                                  open={periodOpen}
+                                  close={periodClose}
+                                  value={period.lastBooking ?? null}
+                                  onChange={(next) => update({ lastBooking: next })}
+                                  accessibilityLabel={t(
+                                    "admin.settings.openingHours.lastBookingDayLabel",
+                                    {
+                                      day: dayLabels[i],
+                                    }
+                                  )}
+                                />
+                              </View>
+                              {periods.length > 1 && (
+                                <Pressable
+                                  onPress={() => onRemovePeriod?.(day, index)}
+                                  testID={`remove-period-${day}-${index}`}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t(
+                                    "admin.settings.openingHours.removePeriodLabel"
+                                  )}
+                                  style={styles.removeBtn}
+                                >
+                                  <Icon name="close-outline" size="sm" color={mutedColor} />
+                                </Pressable>
+                              )}
+                            </View>
+                          );
+                        })}
+                        <View style={styles.periodActions}>
+                          <Pressable
+                            onPress={() => onAddPeriod(day)}
+                            testID={`add-period-${day}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={t("admin.settings.openingHours.addPeriodLabel")}
+                          >
+                            <ThemedText style={[styles.lastBookingLabel, { color: primaryColor }]}>
+                              {t("admin.settings.openingHours.addPeriodLabel")}
+                            </ThemedText>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => onCopyHoursToAllDays(day)}
+                            testID={`copy-hours-${day}`}
+                            accessibilityLabel={t("admin.settings.openingHours.copyHoursLabel", {
+                              day: dayLabels[i],
+                            })}
+                            style={(state) => [
+                              styles.copyBtn,
                               {
-                                day: dayLabels[i],
-                              }
-                            )}
-                          />
+                                borderColor: (state as { hovered?: boolean }).hovered
+                                  ? primaryColor
+                                  : borderColor,
+                                backgroundColor: cardBg,
+                              },
+                            ]}
+                          >
+                            <Icon name="copy-outline" size="sm" color={mutedColor} />
+                          </Pressable>
                         </View>
-                        <Pressable
-                          onPress={() => onAddPeriod(day)}
-                          testID={`add-period-${day}`}
-                          accessibilityRole="button"
-                          accessibilityLabel="Add period"
-                        >
-                          <ThemedText style={[styles.lastBookingLabel, { color: primaryColor }]}>
-                            + Add period
-                          </ThemedText>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => onCopyHoursToAllDays(day)}
-                          testID={`copy-hours-${day}`}
-                          accessibilityLabel={t("admin.settings.openingHours.copyHoursLabel", {
-                            day: dayLabels[i],
-                          })}
-                          style={(state) => [
-                            styles.copyBtn,
-                            {
-                              borderColor: (state as { hovered?: boolean }).hovered
-                                ? primaryColor
-                                : borderColor,
-                              backgroundColor: cardBg,
-                            },
-                          ]}
-                        >
-                          <Icon name="copy-outline" size="sm" color={mutedColor} />
-                        </Pressable>
-                      </>
+                      </View>
                     ) : (
                       <ThemedText style={[styles.closedLabel, { color: mutedColor }]}>
                         {t("admin.settings.openingHours.closedLabel")}

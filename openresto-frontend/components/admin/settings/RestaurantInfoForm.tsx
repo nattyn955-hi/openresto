@@ -33,13 +33,18 @@ import { DateExceptionsSection } from "./DateExceptionsSection";
 import { LocationTagsSection } from "./LocationTagsSection";
 import {
   type WeekHours,
+  addPeriodToDay,
+  areOpeningHoursValid,
   buildOpenHoursPayload,
+  clonePeriod,
   getRestaurantBlockedReason,
   initialWeekHours,
   isServedMenuFile,
   limitText,
   optionalInt,
+  removePeriodFromDay,
   restaurantResultToPatch,
+  setDayPeriodAt,
   weekHoursFromPayload,
 } from "./restaurantInfoHelpers";
 import { styles } from "./RestaurantInfoForm.styles";
@@ -149,40 +154,34 @@ export function RestaurantInfoForm({
   const setDayHours = (day: number, patch: Partial<DayHoursState>) => {
     setWeekHours((prev) => {
       const current = prev[day];
-      const next = { ...current, ...patch };
       if (current.periods?.length) {
-        // This form edits the day's first period through its legacy mirror fields; keep the
-        // split periods in step so the `{ day, periods }` payload carries the edit, while the
-        // remaining periods stay untouched.
-        const [first, ...rest] = current.periods;
-        next.periods = [
-          {
-            ...first,
-            ...(patch.open !== undefined ? { open: patch.open } : {}),
-            ...(patch.close !== undefined ? { close: patch.close } : {}),
-            ...(patch.lastBooking !== undefined ? { lastBooking: patch.lastBooking } : {}),
-          },
-          ...rest,
-        ];
+        // The first row edits the day's first period through its legacy mirror fields; keep the
+        // split periods sorted and mirrored so the `{ day, periods }` payload stays canonical.
+        return { ...prev, [day]: setDayPeriodAt(current, 0, patch) };
       }
-      return { ...prev, [day]: next };
+      return { ...prev, [day]: { ...current, ...patch } };
     });
   };
 
+  const setDayPeriod = (day: number, index: number, patch: Partial<DayHoursState>) => {
+    setWeekHours((prev) => ({
+      ...prev,
+      [day]: setDayPeriodAt(prev[day], index, patch),
+    }));
+  };
+
   const addPeriod = (day: number) => {
-    setWeekHours((prev) => {
-      const current = prev[day];
-      const existing = current.periods?.length
-        ? current.periods
-        : [{ open: current.open, close: current.close, lastBooking: current.lastBooking }];
-      return {
-        ...prev,
-        [day]: {
-          ...current,
-          periods: [...existing, { open: "18:00", close: "22:00", lastBooking: null }],
-        },
-      };
-    });
+    setWeekHours((prev) => ({
+      ...prev,
+      [day]: addPeriodToDay(prev[day]),
+    }));
+  };
+
+  const removePeriod = (day: number, index: number) => {
+    setWeekHours((prev) => ({
+      ...prev,
+      [day]: removePeriodFromDay(prev[day], index),
+    }));
   };
 
   const copyHoursToAllDays = (day: number) => {
@@ -191,9 +190,11 @@ export function RestaurantInfoForm({
       const next: WeekHours = {};
       for (let d = 1; d <= 7; d++) {
         next[d] = {
-          ...source,
+          open: source.open,
+          close: source.close,
+          lastBooking: source.lastBooking,
           ...(source.periods?.length
-            ? { periods: source.periods.map((period) => ({ ...period })) }
+            ? { periods: source.periods.map((period) => clonePeriod(period)) }
             : {}),
         };
       }
@@ -201,11 +202,19 @@ export function RestaurantInfoForm({
     });
   };
 
-  const openHoursPayload = buildOpenHoursPayload(customHours, weekHours, {
-    open: openTime,
-    close: closeTime,
-    lastBooking: lastBookingTime,
-  });
+  const hasStoredSplitHours = !!restaurant.openHours?.some(
+    (entry) => entry.periods && entry.periods.length > 0
+  );
+  const openHoursPayload = buildOpenHoursPayload(
+    customHours,
+    weekHours,
+    {
+      open: openTime,
+      close: closeTime,
+      lastBooking: lastBookingTime,
+    },
+    !customHours && hasStoredSplitHours
+  );
   const initialOpenHours = buildOpenHoursPayload(
     hasCustomHours(restaurant),
     initialWeekHours(restaurant),
@@ -288,17 +297,24 @@ export function RestaurantInfoForm({
    * are narrowed around it. The picker only offers times inside the window, so this is what
    * catches a cutoff the hours have since moved past.
    */
-  const dayLastBookingWithinHours = (hours: DayHoursState) =>
-    hours.periods?.length
+  const dayLastBookingWithinHours = (hours: DayHoursState | undefined) => {
+    if (!hours) return false;
+    return hours.periods?.length
       ? hours.periods.every(
           (period) =>
             !period.lastBooking ||
             isWithinServiceWindow(period.open ?? "", period.close ?? "", period.lastBooking)
         )
       : !hours.lastBooking || isWithinServiceWindow(hours.open, hours.close, hours.lastBooking);
+  };
   const lastBookingWithinHours = customHours
-    ? openDays.every((d) => dayLastBookingWithinHours(weekHours[d]))
+    ? [1, 2, 3, 4, 5, 6, 7].every((d) => dayLastBookingWithinHours(weekHours[d]))
     : !lastBookingTime || isWithinServiceWindow(openTime, closeTime, lastBookingTime);
+  const openingHoursValid = areOpeningHoursValid(customHours, weekHours, openDays, {
+    open: openTime,
+    close: closeTime,
+    lastBooking: lastBookingTime,
+  });
 
   const blockedReason = getRestaurantBlockedReason(
     {
@@ -308,6 +324,7 @@ export function RestaurantInfoForm({
       emailAddress,
       turnTimes,
       lastBookingWithinHours,
+      openingHoursValid,
       maxCoversPerSlot,
       maxBookingDaysAhead,
       minBookingNoticeMinutes,
@@ -327,6 +344,29 @@ export function RestaurantInfoForm({
       onSaved(restaurantResultToPatch(result));
       // The server drops dates already past, so what it kept is what the form should hold.
       setDateExceptions(result.dateExceptions ?? []);
+      // A day reduced to one period is sent as a one-entry `periods` list so a stored split
+      // day can be collapsed; once the server echoes the legacy single-period shape, mirror
+      // it in state or the next autosave comparison sees a phantom shape change.
+      if (result.openHours) {
+        setWeekHours((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (let day = 1; day <= 7; day++) {
+            const current = prev[day];
+            if (current?.periods?.length !== 1) continue;
+            const serverEntry = result.openHours!.find((entry) => entry.day === day);
+            if (serverEntry && !(serverEntry.periods && serverEntry.periods.length > 0)) {
+              next[day] = {
+                open: serverEntry.open ?? current.open,
+                close: serverEntry.close ?? current.close,
+                lastBooking: serverEntry.lastBooking ?? current.lastBooking,
+              };
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
       return null;
     },
     // The payload is derived from this form's state rather than mirroring it (days and tags are
@@ -466,6 +506,8 @@ export function RestaurantInfoForm({
         onSetCloseTime={setCloseTime}
         onSetLastBookingTime={setLastBookingTime}
         onSetDayHours={setDayHours}
+        onSetDayPeriod={setDayPeriod}
+        onRemovePeriod={removePeriod}
         onCopyHoursToAllDays={copyHoursToAllDays}
         onAddPeriod={addPeriod}
         onToggleDay={toggleDay}

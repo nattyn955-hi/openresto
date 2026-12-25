@@ -1501,7 +1501,9 @@
         "lastBookingShortLabel": "Letzte",
         "lastBookingUntilClose": "Bis zur Schließung",
         "lastBookingDayLabel": "Letzte Buchungszeit für {{day}}",
-        "lastBookingHint": "Die letzte Buchung ist die späteste Startzeit, die ein Gast online buchen kann. Gäste sehen weiterhin die vollen Öffnungszeiten; nur die angebotenen Zeitfenster enden früher."
+        "lastBookingHint": "Die letzte Buchung ist die späteste Startzeit, die ein Gast online buchen kann. Gäste sehen weiterhin die vollen Öffnungszeiten; nur die angebotenen Zeitfenster enden früher.",
+        "addPeriodLabel": "+ Zeitraum hinzufügen",
+        "removePeriodLabel": "Zeitraum entfernen"
       },
       "walkInPolicy": {
         "title": "Walk-in-Richtlinie",
@@ -2143,7 +2145,8 @@
         "onlinePartyHint": "Gruppen außerhalb dieses Bereichs werden gebeten, sich zu melden.",
         "blockedInvalidHorizon": "Tage im Voraus müssen eine ganze Zahl von 0 bis 365 sein.",
         "blockedInvalidNotice": "Der Mindestvorlauf muss eine ganze Zahl von Minuten von 1 bis 10080 sein.",
-        "blockedInvalidPartyRange": "Die Gruppengröße online muss von mindestens 1 bis höchstens 50 reichen, die kleinste zuerst."
+        "blockedInvalidPartyRange": "Die Gruppengröße online muss von mindestens 1 bis höchstens 50 reichen, die kleinste zuerst.",
+        "blockedInvalidOpeningPeriods": "Öffnungszeiten müssen gültig sein und dürfen sich nicht überschneiden."
       },
       "accountRoute": {
         "title": "Konto",

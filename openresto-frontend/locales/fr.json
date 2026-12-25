@@ -1501,7 +1501,9 @@
         "lastBookingShortLabel": "Dern.",
         "lastBookingUntilClose": "Jusqu'à la fermeture",
         "lastBookingDayLabel": "Heure de dernière réservation pour {{day}}",
-        "lastBookingHint": "La dernière réservation est l'heure de début la plus tardive qu'un client peut réserver en ligne. Les clients voient toujours les horaires complets ; seuls les créneaux proposés s'arrêtent plus tôt."
+        "lastBookingHint": "La dernière réservation est l'heure de début la plus tardive qu'un client peut réserver en ligne. Les clients voient toujours les horaires complets ; seuls les créneaux proposés s'arrêtent plus tôt.",
+        "addPeriodLabel": "+ Ajouter une plage",
+        "removePeriodLabel": "Supprimer la plage"
       },
       "walkInPolicy": {
         "title": "Politique d'accueil sans réservation",
@@ -2143,7 +2145,8 @@
         "onlinePartyHint": "Les groupes hors de cette plage sont invités à vous contacter.",
         "blockedInvalidHorizon": "Les jours à l'avance doivent être un nombre entier de 0 à 365.",
         "blockedInvalidNotice": "Le préavis minimum doit être un nombre entier de minutes de 1 à 10080.",
-        "blockedInvalidPartyRange": "La taille des groupes en ligne doit aller d'au moins 1 à au plus 50, le plus petit en premier."
+        "blockedInvalidPartyRange": "La taille des groupes en ligne doit aller d'au moins 1 à au plus 50, le plus petit en premier.",
+        "blockedInvalidOpeningPeriods": "Les plages d’ouverture doivent être valides et ne doivent pas se chevaucher."
       },
       "accountRoute": {
         "title": "Compte",

@@ -414,11 +414,14 @@ export function parseOpenDays(openDays?: string | null): number[] {
 export function hasCustomHours(restaurant: HoursSource): boolean {
   const hours = restaurant.openHours;
   if (!hours || hours.length === 0) return false;
-  return hours.some(
-    (h) =>
-      h.open !== hours[0].open ||
-      h.close !== hours[0].close ||
-      (h.lastBooking ?? null) !== (hours[0].lastBooking ?? null)
+  return (
+    hours.some((h) => h.periods != null && h.periods.length > 0) ||
+    hours.some(
+      (h) =>
+        h.open !== hours[0].open ||
+        h.close !== hours[0].close ||
+        (h.lastBooking ?? null) !== (hours[0].lastBooking ?? null)
+    )
   );
 }
 
