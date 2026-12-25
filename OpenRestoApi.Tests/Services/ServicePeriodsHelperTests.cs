@@ -92,6 +92,22 @@ public class ServicePeriodsHelperTests
     }
 
     [Fact]
+    public void ValidateNoCrossDayOverlap_RejectsASplitDaysOvernightTailCoveredByTheNextDay()
+    {
+        var week = new Dictionary<int, List<OpeningHours.ServicePeriod>>
+        {
+            [5] = [Period("11:00", "15:00"), Period("18:00", "02:00")],
+            [6] = [Period("01:00", "05:00")]
+        };
+
+        ValidationException ex = Assert.Throws<ValidationException>(() =>
+            ServicePeriodsHelper.ValidateNoCrossDayOverlap(week, _ => true));
+
+        Assert.Equal(ErrorCodes.RestaurantOpenHoursPeriodsOverlap, ex.Code);
+        Assert.Equal("Opening periods on adjacent days must not overlap.", ex.Message);
+    }
+
+    [Fact]
     public void ValidateNoCrossDayOverlap_AllowsTheNextDayToOpenWhenTheOvernightServiceCloses()
     {
         var week = new Dictionary<int, List<OpeningHours.ServicePeriod>>
