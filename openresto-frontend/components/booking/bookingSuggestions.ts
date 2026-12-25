@@ -5,9 +5,9 @@ import {
   getPeriodsForDate,
   isOpenOnDate,
   type HoursSource,
-  type ServicePeriodDto,
 } from "@/utils/openingHours";
 import { isWalkInOnlyOnDate, type WalkInSource } from "@/utils/walkIn";
+import type { ServicePeriodDto } from "@/api/restaurants";
 
 /* istanbul ignore next */
 function addDays(dateStr: string, n: number): string {

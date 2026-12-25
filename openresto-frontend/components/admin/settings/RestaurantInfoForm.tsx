@@ -147,7 +147,26 @@ export function RestaurantInfoForm({
   };
 
   const setDayHours = (day: number, patch: Partial<DayHoursState>) => {
-    setWeekHours((prev) => ({ ...prev, [day]: { ...prev[day], ...patch } }));
+    setWeekHours((prev) => {
+      const current = prev[day];
+      const next = { ...current, ...patch };
+      if (current.periods?.length) {
+        // This form edits the day's first period through its legacy mirror fields; keep the
+        // split periods in step so the `{ day, periods }` payload carries the edit, while the
+        // remaining periods stay untouched.
+        const [first, ...rest] = current.periods;
+        next.periods = [
+          {
+            ...first,
+            ...(patch.open !== undefined ? { open: patch.open } : {}),
+            ...(patch.close !== undefined ? { close: patch.close } : {}),
+            ...(patch.lastBooking !== undefined ? { lastBooking: patch.lastBooking } : {}),
+          },
+          ...rest,
+        ];
+      }
+      return { ...prev, [day]: next };
+    });
   };
 
   const copyHoursToAllDays = (day: number) => {
@@ -155,7 +174,12 @@ export function RestaurantInfoForm({
     setWeekHours(() => {
       const next: WeekHours = {};
       for (let d = 1; d <= 7; d++) {
-        next[d] = { ...source };
+        next[d] = {
+          ...source,
+          ...(source.periods?.length
+            ? { periods: source.periods.map((period) => ({ ...period })) }
+            : {}),
+        };
       }
       return next;
     });
@@ -248,12 +272,16 @@ export function RestaurantInfoForm({
    * are narrowed around it. The picker only offers times inside the window, so this is what
    * catches a cutoff the hours have since moved past.
    */
+  const dayLastBookingWithinHours = (hours: DayHoursState) =>
+    hours.periods?.length
+      ? hours.periods.every(
+          (period) =>
+            !period.lastBooking ||
+            isWithinServiceWindow(period.open ?? "", period.close ?? "", period.lastBooking)
+        )
+      : !hours.lastBooking || isWithinServiceWindow(hours.open, hours.close, hours.lastBooking);
   const lastBookingWithinHours = customHours
-    ? openDays.every(
-        (d) =>
-          !weekHours[d].lastBooking ||
-          isWithinServiceWindow(weekHours[d].open, weekHours[d].close, weekHours[d].lastBooking)
-      )
+    ? openDays.every((d) => dayLastBookingWithinHours(weekHours[d]))
     : !lastBookingTime || isWithinServiceWindow(openTime, closeTime, lastBookingTime);
 
   const blockedReason = getRestaurantBlockedReason(
@@ -316,8 +344,8 @@ export function RestaurantInfoForm({
       const uniform = !hasCustomHours({ openHours: previous.openHours });
       setCustomHours(!uniform);
       if (uniform && previous.openHours[0]) {
-        setOpenTime(previous.openHours[0].open);
-        setCloseTime(previous.openHours[0].close);
+        setOpenTime(previous.openHours[0].open ?? "");
+        setCloseTime(previous.openHours[0].close ?? "");
         setLastBookingTime(previous.openHours[0].lastBooking ?? null);
       }
     },
