@@ -1,9 +1,10 @@
 import { type TextStyle } from "react-native";
 import { useTranslation } from "react-i18next";
+import type { ServicePeriodDto } from "@/api/restaurants";
 import Select, { type SelectOption } from "@/components/common/Select";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { parseTimeMinutes } from "@/utils/clockTime";
-import { bookingSlotToServiceDayMinutes } from "@/utils/openingHours";
+import { bookingSlotToServiceDayMinutes, isTimeInServicePeriods } from "@/utils/openingHours";
 import { generateTimeOptions } from "@/utils/timeOptions";
 
 export { generateTimeOptions };
@@ -30,6 +31,7 @@ export default function TimePicker({
   intervalMinutes = 15,
   mutedBeforeMinutes,
   hideBeforeMinutes,
+  periods,
 }: {
   selectedTime?: string;
   onSelect: (time: string) => void;
@@ -38,6 +40,7 @@ export default function TimePicker({
   intervalMinutes?: number;
   mutedBeforeMinutes?: number;
   hideBeforeMinutes?: number;
+  periods?: ServicePeriodDto[];
 }) {
   const { t } = useTranslation();
   const { colors } = useAppTheme();
@@ -49,12 +52,19 @@ export default function TimePicker({
   const minMins = parseTimeMinutes(minTime);
   const maxMins = parseTimeMinutes(maxTime);
   const wrapsOvernight = !Number.isNaN(minMins) && !Number.isNaN(maxMins) && maxMins < minMins;
+  const validPeriods = (periods ?? []).filter((period) => {
+    if (!period.open || !period.close) return false;
+    return (
+      !Number.isNaN(parseTimeMinutes(period.open)) && !Number.isNaN(parseTimeMinutes(period.close))
+    );
+  });
 
   const options: SelectOption[] = generateTimeOptions(minTime, maxTime, intervalMinutes)
     .filter(
       (opt) =>
-        hideBeforeMinutes === undefined ||
-        bookingSlotToServiceDayMinutes(opt.value, minTime) >= hideBeforeMinutes
+        (hideBeforeMinutes === undefined ||
+          bookingSlotToServiceDayMinutes(opt.value, minTime) >= hideBeforeMinutes) &&
+        (validPeriods.length === 0 || isTimeInServicePeriods(validPeriods, opt.value))
     )
     .map((opt) => {
       const isAfterMidnight = wrapsOvernight && parseTimeMinutes(opt.value) < minMins;

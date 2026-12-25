@@ -692,6 +692,7 @@
       "hideDetails": "Verberg details",
       "hideDetailsFor": "Verberg details van {{name}}",
       "hoursRange": "{{open}} – {{close}} {{day}}",
+      "hoursRanges": "{{hours}} {{day}}",
       "menuLabel": "Menukaart",
       "noReservationsFirstCome": "Reserveren hoeft niet, maar is wel zo handig. Dan weet je zeker dat er een plekje voor je is!",
       "showDetails": "Bekijk details",

@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "../themed-text";
 import { TimeSlotDto } from "@/api/availability";
+import type { ServicePeriodDto } from "@/api/restaurants";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { Icon } from "@/components/common/Icon";
 import { IconButton } from "@/components/common/IconButton";
@@ -32,6 +33,7 @@ interface PopularTimesPickerProps {
   maxTime?: string;
   intervalMinutes?: number;
   hideBeforeMinutes?: number;
+  periods?: ServicePeriodDto[];
   /**
    * Wrap the chips onto multiple rows instead of scrolling them horizontally. The
    * booking drawer is only 460px wide, where the scroller's overlay arrow lands on
@@ -60,6 +62,7 @@ export default function PopularTimesPicker({
   maxTime,
   intervalMinutes,
   hideBeforeMinutes,
+  periods,
   wrap = false,
 }: PopularTimesPickerProps) {
   const { colors, primaryColor: PRIMARY } = useAppTheme();
@@ -259,6 +262,7 @@ export default function PopularTimesPicker({
             maxTime={maxTime}
             intervalMinutes={intervalMinutes}
             hideBeforeMinutes={hideBeforeMinutes}
+            periods={periods}
           />
         </View>
       </View>

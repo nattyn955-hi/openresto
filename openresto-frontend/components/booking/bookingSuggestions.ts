@@ -1,10 +1,11 @@
 import { formatTimeMinutes, MINUTES_PER_DAY, parseTimeMinutes } from "@/utils/clockTime";
 import { getNowInTimezone } from "@/utils/date";
 import {
-  getHoursForDate,
-  getLastBookingForDate,
+  getBookablePeriodsForDate,
+  getPeriodsForDate,
   isOpenOnDate,
-  HoursSource,
+  type HoursSource,
+  type ServicePeriodDto,
 } from "@/utils/openingHours";
 import { isWalkInOnlyOnDate, type WalkInSource } from "@/utils/walkIn";
 
@@ -24,17 +25,35 @@ function addDays(dateStr: string, n: number): string {
  * — pins that a last booking time replaces the before-close margin and that overnight services
  * extend past midnight.
  */
-export function latestStartMinutes(restaurant: HoursSource, dateStr: string): number {
-  const { open, close } = getHoursForDate(restaurant, dateStr);
-  const opening = parseTimeMinutes(open);
-  const lastBooking = getLastBookingForDate(restaurant, dateStr);
-  if (lastBooking) {
-    const cutoff = parseTimeMinutes(lastBooking);
-    return cutoff < opening ? cutoff + MINUTES_PER_DAY : cutoff;
+function periodBounds(period: ServicePeriodDto): {
+  open: number;
+  close: number;
+  latest: number;
+} | null {
+  const open = parseTimeMinutes(period.open ?? "");
+  const rawClose = parseTimeMinutes(period.close ?? "");
+  if (Number.isNaN(open) || Number.isNaN(rawClose)) return null;
+  let close = rawClose;
+  while (close <= open) close += MINUTES_PER_DAY;
+  let latest = close - 15;
+  if (period.lastBooking) {
+    const rawCutoff = parseTimeMinutes(period.lastBooking);
+    if (!Number.isNaN(rawCutoff)) {
+      let cutoff = rawCutoff;
+      while (cutoff < open) cutoff += MINUTES_PER_DAY;
+      if (cutoff < close) latest = cutoff;
+    }
   }
-  const rawClose = parseTimeMinutes(close);
-  const effectiveClose = rawClose <= opening ? rawClose + MINUTES_PER_DAY : rawClose;
-  return effectiveClose - 15;
+  return { open, close, latest };
+}
+
+export function latestStartMinutes(restaurant: HoursSource, dateStr: string): number {
+  let latest = -Infinity;
+  for (const period of getBookablePeriodsForDate(restaurant, dateStr)) {
+    const bounds = periodBounds(period);
+    if (bounds && bounds.latest > latest) latest = bounds.latest;
+  }
+  return latest === -Infinity ? NaN : latest;
 }
 
 /**
@@ -65,16 +84,21 @@ export function suggestNextBooking(
   for (let day = 0; day <= ahead; day++) {
     const date = addDays(now.dateStr, day);
     if (!isOpenOnDate(restaurant, date) || isWalkInOnlyOnDate(restaurant, date)) continue;
-    const { open } = getHoursForDate(restaurant, date);
-    const [openHour, openMinute] = open.split(":").map(Number);
-    const opening = openHour * 60 + openMinute;
-    const earliest = Math.max(opening, startMinute + notice + 1 - day * 1440);
-    const index = Math.max(0, Math.ceil((earliest - opening) / interval));
-    const slot = opening + index * interval;
-    if (slot <= latestStartMinutes(restaurant, date)) {
+    let nextSlot: number | null = null;
+    for (const period of getBookablePeriodsForDate(restaurant, date)) {
+      const bounds = periodBounds(period);
+      if (!bounds) continue;
+      const earliest = Math.max(bounds.open, startMinute + notice + 1 - day * MINUTES_PER_DAY);
+      const index = Math.max(0, Math.ceil((earliest - bounds.open) / interval));
+      const slot = bounds.open + index * interval;
+      if (slot <= bounds.latest && (nextSlot === null || slot < nextSlot)) {
+        nextSlot = slot;
+      }
+    }
+    if (nextSlot !== null) {
       return {
         date,
-        time: formatTimeMinutes(slot),
+        time: formatTimeMinutes(nextSlot),
       };
     }
   }
@@ -90,6 +114,7 @@ export function suggestDate(restaurant: HoursSource, timezone: string): string {
 export function suggestTime(restaurant: HoursSource, timezone: string): string {
   return (
     suggestNextBooking(restaurant, timezone)?.time ??
-    getHoursForDate(restaurant, suggestDate(restaurant, timezone)).open
+    getPeriodsForDate(restaurant, suggestDate(restaurant, timezone))[0]?.open ??
+    ""
   );
 }

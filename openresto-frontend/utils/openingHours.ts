@@ -95,6 +95,25 @@ export function getLastBookingForDate(restaurant: HoursSource, date: string): st
 }
 
 /**
+ * A date's periods with the legacy restaurant-wide last-booking fallback applied only when the
+ * date has a single period. Split days keep each period's own cutoff, the way the server reads
+ * them; `lastBooking: null` means that period runs up to its closing time.
+ */
+export function getBookablePeriodsForDate(
+  restaurant: HoursSource,
+  date: string
+): ServicePeriodDto[] {
+  const periods = getPeriodsForDate(restaurant, date);
+  if (periods.length !== 1) return periods;
+  return [
+    {
+      ...periods[0],
+      lastBooking: periods[0].lastBooking || getLastBookingForDate(restaurant, date),
+    },
+  ];
+}
+
+/**
  * Whether `time` is a moment a service running `open` to `close` is serving: opening inclusive,
  * closing exclusive, the two equal meaning all day, and a close before the open wrapping past
  * midnight. The server's `ServiceWindowHelper.CoversTimeOfDay`, mirrored so the form can state
@@ -116,6 +135,39 @@ export function isWithinAnyPeriod(periods: ServicePeriodDto[], time: string): bo
     (period) =>
       period.open && period.close && isWithinServiceWindow(period.open, period.close, time)
   );
+}
+
+/**
+ * Whether `time` falls inside any period on its service day, allowing the closing time itself so
+ * pickers can offer the same inclusive upper bound a single-period picker does. Each period's
+ * last-booking cutoff caps its own window; after-midnight times are measured from the period's
+ * opening rather than the landing date's midnight.
+ */
+export function isTimeInServicePeriods(periods: ServicePeriodDto[], time: string): boolean {
+  const t = parseTimeMinutes(time);
+  if (Number.isNaN(t)) return false;
+  return periods.some((period) => {
+    if (!period.open || !period.close) return false;
+    const open = parseTimeMinutes(period.open);
+    const close = parseTimeMinutes(period.close);
+    if (Number.isNaN(open) || Number.isNaN(close)) return false;
+    const rel = (t - open + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+    const span =
+      open === close
+        ? MINUTES_PER_DAY
+        : close <= open
+          ? close + MINUTES_PER_DAY - open
+          : close - open;
+    if (rel > span) return false;
+    if (period.lastBooking) {
+      const lastBooking = parseTimeMinutes(period.lastBooking);
+      if (!Number.isNaN(lastBooking)) {
+        const cutoff = (lastBooking - open + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+        if (cutoff <= span && rel > cutoff) return false;
+      }
+    }
+    return true;
+  });
 }
 
 const timesBetween = (from: number, to: number): string[] => {
@@ -164,6 +216,61 @@ export function bookingTimePickerBounds(hours: {
     return { min: START_OF_DAY, max: END_OF_DAY };
   }
   return { min: open, max: close };
+}
+
+/**
+ * The outer bounds a single min/max picker runs between for a split day: from the earliest
+ * opening to the latest effective closing or last-booking cutoff, on the service-day timeline
+ * (so an overnight last period still wraps past midnight). A single period keeps the legacy
+ * bounds above unchanged.
+ */
+export function bookingTimePickerBoundsForPeriods(periods: ServicePeriodDto[]): {
+  min: string;
+  max: string;
+} {
+  const valid = periods.flatMap((period) => {
+    if (!period.open || !period.close) return [];
+    const open = parseTimeMinutes(period.open);
+    const close = parseTimeMinutes(period.close);
+    if (Number.isNaN(open) || Number.isNaN(close)) return [];
+    return [{ period, open, close }];
+  });
+  if (valid.length === 0) {
+    return bookingTimePickerBounds({ open: DEFAULT_OPEN, close: DEFAULT_CLOSE, lastBooking: null });
+  }
+  if (valid.length === 1) {
+    return bookingTimePickerBounds({
+      open: valid[0].period.open!,
+      close: valid[0].period.close!,
+      lastBooking: valid[0].period.lastBooking ?? null,
+    });
+  }
+  if (valid.some(({ open, close }) => open === close)) {
+    return { min: START_OF_DAY, max: END_OF_DAY };
+  }
+  valid.sort((a, b) => a.open - b.open);
+  const anchor = valid[0].open;
+  let maxAbs = anchor;
+  for (const { period, open, close } of valid) {
+    let openAbs = open;
+    while (openAbs < anchor) openAbs += MINUTES_PER_DAY;
+    let closeAbs = close;
+    while (closeAbs <= openAbs) closeAbs += MINUTES_PER_DAY;
+    let effectiveEnd = closeAbs;
+    if (period.lastBooking) {
+      const lastBookingRaw = parseTimeMinutes(period.lastBooking);
+      if (!Number.isNaN(lastBookingRaw)) {
+        let cutoffAbs = lastBookingRaw;
+        while (cutoffAbs < openAbs) cutoffAbs += MINUTES_PER_DAY;
+        if (cutoffAbs < closeAbs) effectiveEnd = cutoffAbs;
+      }
+    }
+    if (effectiveEnd > maxAbs) maxAbs = effectiveEnd;
+  }
+  if (maxAbs - anchor >= MINUTES_PER_DAY) {
+    return { min: START_OF_DAY, max: END_OF_DAY };
+  }
+  return { min: formatTimeMinutes(anchor), max: formatTimeMinutes(maxAbs) };
 }
 
 /**
@@ -262,26 +369,29 @@ export function isOpenNow(restaurant: HoursSource & { timezone?: string | null }
   const timezone = restaurant.timezone || "UTC";
   const { totalMins } = getRestaurantNow(timezone);
   const today = getRestaurantDate(timezone);
-  const todayHours = getHoursForDate(restaurant, today);
-  const open = parseTimeMinutes(todayHours.open);
-  const close = parseTimeMinutes(todayHours.close);
-  if (isNaN(open) || isNaN(close)) return true;
-  // Today's service, up to midnight when it runs past it.
+  const todayPeriods = getPeriodsForDate(restaurant, today).map((period) => ({
+    open: parseTimeMinutes(period.open ?? ""),
+    close: parseTimeMinutes(period.close ?? ""),
+  }));
+  if (todayPeriods.some(({ open, close }) => isNaN(open) || isNaN(close))) return true;
   if (isOpenOnDate(restaurant, today)) {
-    if (open === close) return true;
-    if (totalMins >= open && (close < open || totalMins < close)) return true;
+    for (const { open, close } of todayPeriods) {
+      if (open === close) return true;
+      // Today's pre-midnight service; an overnight tail is checked against yesterday below.
+      if (close < open ? totalMins >= open : totalMins >= open && totalMins < close) return true;
+    }
   }
 
   const yesterday = new Date(`${today}T00:00:00Z`);
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
   const prev = yesterday.toISOString().slice(0, 10);
-  const prevHours = getHoursForDate(restaurant, prev);
-  const prevClose = parseTimeMinutes(prevHours.close);
-  return (
-    prevClose < parseTimeMinutes(prevHours.open) &&
-    isOpenOnDate(restaurant, prev) &&
-    totalMins < prevClose
-  );
+  if (!isOpenOnDate(restaurant, prev)) return false;
+  return getPeriodsForDate(restaurant, prev).some((period) => {
+    const open = parseTimeMinutes(period.open ?? "");
+    const close = parseTimeMinutes(period.close ?? "");
+    if (isNaN(open) || isNaN(close)) return false;
+    return close < open && totalMins < close;
+  });
 }
 
 /** The weekly open days as the server reads them: names or numbers, anything else dropped. */

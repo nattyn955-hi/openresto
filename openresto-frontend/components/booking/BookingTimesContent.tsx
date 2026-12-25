@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
-import type { RestaurantDto } from "@/api/restaurants";
+import type { RestaurantDto, ServicePeriodDto } from "@/api/restaurants";
 import type { TimeSlotDto } from "@/api/availability";
 import { Icon } from "@/components/common/Icon";
 import { ThemedText } from "@/components/themed-text";
@@ -22,6 +22,7 @@ export function BookingTimesContent({
   availabilitySlots,
   minPickerTime,
   maxPickerTime,
+  periods,
   slotIntervalMinutes,
   hidePastBeforeMinutes,
   isDrawer,
@@ -41,6 +42,7 @@ export function BookingTimesContent({
   availabilitySlots: TimeSlotDto[];
   minPickerTime: string;
   maxPickerTime: string;
+  periods?: ServicePeriodDto[];
   slotIntervalMinutes: number;
   hidePastBeforeMinutes?: number;
   isDrawer: boolean;
@@ -93,6 +95,7 @@ export function BookingTimesContent({
         maxTime={maxPickerTime}
         intervalMinutes={slotIntervalMinutes}
         hideBeforeMinutes={hidePastBeforeMinutes}
+        periods={periods}
         wrap={isDrawer}
       />
       {nextDayHint ? (

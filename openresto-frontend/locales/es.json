@@ -692,6 +692,7 @@
       "hideDetails": "Ocultar detalles",
       "hideDetailsFor": "Ocultar detalles de {{name}}",
       "hoursRange": "{{open}} – {{close}} {{day}}",
+      "hoursRanges": "{{hours}} {{day}}",
       "menuLabel": "Menú",
       "noReservationsFirstCome": "No se requiere reserva, por orden de llegada",
       "showDetails": "Mostrar detalles",

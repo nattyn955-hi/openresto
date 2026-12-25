@@ -17,9 +17,8 @@ import { isValidEmail } from "@/utils/validation";
 import { groupDisplayName } from "@/utils/tableGroups";
 import { confirm } from "@/utils/confirm";
 import {
-  bookingTimePickerBounds,
-  getHoursForDate,
-  getLastBookingForDate,
+  bookingTimePickerBoundsForPeriods,
+  getBookablePeriodsForDate,
   isOpenOnDate,
 } from "@/utils/openingHours";
 import { ServiceDateTime } from "@/utils/serviceDateTime";
@@ -265,10 +264,9 @@ export default function BookingForm({
 
   const nowInTz = getNowInTimezone(timezone);
   const selectedDate = date || nowInTz.dateStr;
-  const { min: minPickerTime, max: maxPickerTime } = bookingTimePickerBounds({
-    ...getHoursForDate(restaurant, selectedDate),
-    lastBooking: getLastBookingForDate(restaurant, selectedDate),
-  });
+  const pickerPeriods = getBookablePeriodsForDate(restaurant, selectedDate);
+  const { min: minPickerTime, max: maxPickerTime } =
+    bookingTimePickerBoundsForPeriods(pickerPeriods);
   const hidePastBeforeMinutes =
     selectedDate === nowInTz.dateStr ? nowInTz.hours * 60 + nowInTz.minutes : undefined;
 
@@ -542,6 +540,7 @@ export default function BookingForm({
       availabilitySlots={availabilitySlots}
       minPickerTime={minPickerTime}
       maxPickerTime={maxPickerTime}
+      periods={pickerPeriods}
       slotIntervalMinutes={slotIntervalMinutes}
       hidePastBeforeMinutes={hidePastBeforeMinutes}
       isDrawer={isDrawer}

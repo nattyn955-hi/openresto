@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { adminCreateBooking } from "@/api/admin";
 import { fetchRestaurants, type RestaurantDto, type SectionDto } from "@/api/restaurants";
 import { isoDate } from "@/utils/formatters";
-import { bookingTimePickerBounds, getHoursForDate } from "@/utils/openingHours";
+import { bookingTimePickerBoundsForPeriods, getPeriodsForDate } from "@/utils/openingHours";
 import { ServiceDateTime } from "@/utils/serviceDateTime";
 import { defaultDurationFor } from "@/utils/turnTimes";
 import { DURATION_OPTIONS } from "@/components/admin/settings/restaurantInfoHelpers";
@@ -11,6 +11,7 @@ import { isValidEmail } from "@/utils/validation";
 import {
   initialTimeForDate,
   nextSlotFrom,
+  nextSlotFromPeriods,
   pastTimeCutoffMinutes,
   roundUpDateToQuarterHour,
   todayDate,
@@ -82,9 +83,9 @@ export function useNewBookingForm({
             setDate(currentSlot.serviceDate);
             setTime(currentSlot.time);
           } else {
-            const todayHours = getHoursForDate(r, today);
+            const todayPeriods = getPeriodsForDate(r, today);
             setDate(today);
-            setTime(nextSlotFrom(now, todayHours.open, todayHours.close));
+            setTime(nextSlotFromPeriods(now, todayPeriods));
           }
         }
         const firstSection = r.sections[0];
@@ -222,11 +223,11 @@ export function useNewBookingForm({
     label: t("booking.form.partySize", { count: i + 1 }),
     value: i + 1,
   }));
-  const selectedDayHours = getHoursForDate(selectedRestaurant ?? {}, date);
-  const timePickerBounds = bookingTimePickerBounds({
-    ...selectedDayHours,
+  const timePickerPeriods = getPeriodsForDate(selectedRestaurant ?? {}, date).map((period) => ({
+    ...period,
     lastBooking: null,
-  });
+  }));
+  const timePickerBounds = bookingTimePickerBoundsForPeriods(timePickerPeriods);
   const mutedBeforeMinutes = pastTimeCutoffMinutes(date, new Date());
   const slotDateTime =
     date && time
@@ -268,6 +269,7 @@ export function useNewBookingForm({
     tableOptions,
     seatOptions,
     timePickerBounds,
+    timePickerPeriods,
     mutedBeforeMinutes,
     slotDateTime,
     handleRestaurantChange,

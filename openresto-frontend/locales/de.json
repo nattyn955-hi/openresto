@@ -692,6 +692,7 @@
       "hideDetails": "Details ausblenden",
       "hideDetailsFor": "Details zu {{name}} ausblenden",
       "hoursRange": "{{open}} – {{close}} {{day}}",
+      "hoursRanges": "{{hours}} {{day}}",
       "menuLabel": "Speisekarte",
       "noReservationsFirstCome": "Keine Reservierung erforderlich, Bedienung nach Ankunft",
       "showDetails": "Details anzeigen",

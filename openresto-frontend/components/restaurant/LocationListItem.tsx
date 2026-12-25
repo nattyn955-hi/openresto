@@ -6,9 +6,9 @@ import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { RestaurantDto } from "@/api/restaurants";
 import {
-  getHoursForDate,
   getIsoDayFromDateString,
   getNextOpening,
+  getPeriodsForDate,
   isoDayShortName,
   isOpenNow,
   isOpenOnDate,
@@ -78,7 +78,7 @@ export default function LocationListItem({
 
   const selectedIsoDay = getIsoDayFromDateString(date);
   const isToday = date === today;
-  const dayHours = getHoursForDate(restaurant, date);
+  const dayPeriods = getPeriodsForDate(restaurant, date);
   const openDaysList = getOpenDaysList(restaurant);
   // The date's own say wins over its weekday: a closed date exception shuts an open weekday,
   // special hours open a closed one, and a walk-in-only date is open but unbookable.
@@ -186,7 +186,7 @@ export default function LocationListItem({
       onPress={(event) => {
         // Button fires its own haptic; this only has to keep the press off the card body.
         event?.stopPropagation?.();
-        onBook(restaurant, usableSlots[0]?.time ?? dayHours.open);
+        onBook(restaurant, usableSlots[0]?.time ?? dayPeriods[0]?.open ?? "");
       }}
     >
       {t("restaurant.locationListItem.bookNow")}
@@ -288,12 +288,18 @@ export default function LocationListItem({
     ? t("restaurant.locationListItem.today")
     : isoDayShortName(selectedIsoDay);
   const closedLabel = t("restaurant.locationListItem.closedLabel", { day: dayLabel });
+  const periodsLabel = dayPeriods.map((period) => `${period.open} – ${period.close}`).join(", ");
   const hoursLabel = !closedOnDate
-    ? t("restaurant.locationListItem.hoursRange", {
-        open: dayHours.open,
-        close: dayHours.close,
-        day: dayLabel,
-      })
+    ? dayPeriods.length === 1
+      ? t("restaurant.locationListItem.hoursRange", {
+          open: dayPeriods[0].open,
+          close: dayPeriods[0].close,
+          day: dayLabel,
+        })
+      : t("restaurant.locationListItem.hoursRanges", {
+          hours: periodsLabel,
+          day: dayLabel,
+        })
     : nextOpening
       ? t("restaurant.locationListItem.closedOpensNext", {
           closedLabel,

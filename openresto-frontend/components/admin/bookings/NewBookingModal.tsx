@@ -171,6 +171,7 @@ export function NewBookingModal({
                       minTime={form.timePickerBounds.min}
                       maxTime={form.timePickerBounds.max}
                       mutedBeforeMinutes={form.mutedBeforeMinutes}
+                      periods={form.timePickerPeriods}
                     />
                   </View>
                 </View>

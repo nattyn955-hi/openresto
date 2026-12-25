@@ -8,7 +8,8 @@ import DatePicker from "@/components/common/DatePicker";
 import TimePicker from "@/components/common/TimePicker";
 import { Icon } from "@/components/common/Icon";
 import { bookingDetailStyles as styles } from "./booking-detail.styles";
-import { bookingTimePickerBounds, getHoursForDate } from "@/utils/openingHours";
+import type { DateExceptionDto, ServicePeriodDto } from "@/api/restaurants";
+import { bookingTimePickerBoundsForPeriods, getPeriodsForDate } from "@/utils/openingHours";
 import { ServiceDateTime } from "@/utils/serviceDateTime";
 import { fmtDateString } from "@/utils/formatters";
 import { useAppTheme } from "@/hooks/use-app-theme";
@@ -16,7 +17,15 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 interface RestaurantDto {
   openTime?: string;
   closeTime?: string;
-  openHours?: { day: number; open: string; close: string }[];
+  lastBookingTime?: string | null;
+  openHours?: {
+    day: number;
+    open?: string | null;
+    close?: string | null;
+    lastBooking?: string | null;
+    periods?: ServicePeriodDto[] | null;
+  }[];
+  dateExceptions?: DateExceptionDto[];
   timezone?: string;
 }
 
@@ -83,11 +92,11 @@ export function EditBookingForm({
 }: EditBookingFormProps) {
   const { t } = useTranslation();
   const { colors } = useAppTheme();
-  const selectedDayHours = getHoursForDate(selectedRestaurant ?? {}, editDate);
-  const timePickerBounds = bookingTimePickerBounds({
-    ...selectedDayHours,
+  const timePickerPeriods = getPeriodsForDate(selectedRestaurant ?? {}, editDate).map((period) => ({
+    ...period,
     lastBooking: null,
-  });
+  }));
+  const timePickerBounds = bookingTimePickerBoundsForPeriods(timePickerPeriods);
   const slotDateTime =
     editDate && editTime
       ? ServiceDateTime.fromService(
@@ -141,6 +150,7 @@ export function EditBookingForm({
                 onSelect={setEditTime}
                 minTime={timePickerBounds.min}
                 maxTime={timePickerBounds.max}
+                periods={timePickerPeriods}
               />
             </View>
           </View>
