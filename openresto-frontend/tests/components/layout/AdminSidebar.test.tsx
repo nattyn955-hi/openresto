@@ -155,6 +155,28 @@ describe("AdminSidebar", () => {
     expect(screen.queryByText("API & Plugins")).toBeNull();
   });
 
+  it("hides Brand, Email & Push and Native app from Staff but keeps Locations", async () => {
+    const { checkSession } = require("@/api/auth");
+    (checkSession as jest.Mock).mockResolvedValueOnce({
+      id: 3,
+      email: "staff@test.com",
+      displayName: "Staff Person",
+      role: "Staff",
+    });
+    render(
+      <AuthProvider>
+        <AdminSidebar />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByText("CONFIGURE")).toBeTruthy());
+    expect(screen.queryByText("Brand")).toBeNull();
+    expect(screen.queryByText("Email & Push")).toBeNull();
+    expect(screen.queryByText("Native app")).toBeNull();
+    expect(screen.getByText("Locations")).toBeTruthy();
+    expect(screen.getByText("Bookings")).toBeTruthy();
+    expect(screen.getByText("Notifications")).toBeTruthy();
+  });
+
   it("wears the mark the brand settings selected, not a generic one", async () => {
     mockBrand.faviconIcon = "wine";
     try {

@@ -34,6 +34,11 @@ jest.mock("@/context/BrandContext", () => ({
   useBrand: () => ({ appName: "Open Resto", primaryColor: "#0a7ea4" }),
 }));
 
+let mockCanManagePush = true;
+jest.mock("@/context/AuthContext", () => ({
+  useCan: () => mockCanManagePush,
+}));
+
 jest.mock("@/hooks/use-color-scheme", () => ({
   useColorScheme: () => "light",
 }));
@@ -141,6 +146,7 @@ const mockNotificationsPage = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanManagePush = true;
   jest.spyOn(console, "error").mockImplementation(() => {});
   // Rows render `relativeTime`, which follows the device when no locale is set — see
   // tests/utils/formatters.test.ts for why an unpinned assertion only holds in en-US.
@@ -599,6 +605,17 @@ describe("NotificationsScreen", () => {
         screen.getByText("Push notifications blocked - enable in browser site settings.")
       ).toBeTruthy()
     );
+  });
+
+  it("hides the push banner from Staff", async () => {
+    mockCanManagePush = false;
+    mockGetVapidPublicKey.mockResolvedValue("test-vapid-key");
+    render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText("1 total notification")).toBeTruthy());
+    expect(mockGetVapidPublicKey).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("Enable push notifications to get real-time booking alerts.")
+    ).toBeNull();
   });
 
   it("shows Enable button when push is inactive (not subscribed)", async () => {

@@ -16,7 +16,7 @@ namespace OpenRestoApi.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/admin/native-app")]
-[Authorize(Policy = AuthPolicies.RequireAdmin)]
+[Authorize(Policy = AuthPolicies.RequireManager)]
 [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Read)]
 [EnableRateLimiting("public")]
 public class NativeAppController(NativeAppStatusService statusService) : ControllerBase

@@ -27,7 +27,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpPost]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Locations, ApiKeyScopes.Write)]
     public async Task<IActionResult> Post(RestaurantDto dto)
     {
@@ -36,7 +36,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpPut("{id}")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Locations, ApiKeyScopes.Write)]
     public async Task<IActionResult> Put(int id, UpdateRestaurantRequest req)
     {

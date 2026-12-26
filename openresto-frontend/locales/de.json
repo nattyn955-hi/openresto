@@ -373,7 +373,8 @@
     },
     "roles": {
       "owner": "Inhaber",
-      "manager": "Manager"
+      "manager": "Manager",
+      "staff": "Mitarbeiter"
     },
     "select": {
       "closeListLabel": "Optionsliste schließen",

@@ -373,7 +373,8 @@
     },
     "roles": {
       "owner": "Eigenaar",
-      "manager": "Manager"
+      "manager": "Manager",
+      "staff": "Medewerker"
     },
     "select": {
       "closeListLabel": "Sluit de keuzelijst",

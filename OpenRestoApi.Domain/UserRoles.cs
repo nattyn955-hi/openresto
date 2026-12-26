@@ -16,6 +16,12 @@ public static class UserRoles
     public const string Manager = "Manager";
 
     /// <summary>
+    /// Front-of-house access: can work bookings, waitlist and notifications, but cannot change
+    /// the location's public information, brand, email/push settings or native app settings.
+    /// </summary>
+    public const string Staff = "Staff";
+
+    /// <summary>
     /// The role claim minted before multi-user support existed. No user row ever carries it —
     /// it only appears in 30-day JWTs issued by an older build. Both policies honour it so an
     /// in-flight session survives the upgrade instead of being silently logged out; it can be
@@ -25,7 +31,7 @@ public static class UserRoles
 
     /// <summary>Roles that may be stored on a user row / assigned through the API.</summary>
     public static readonly HashSet<string> Assignable =
-        new(StringComparer.OrdinalIgnoreCase) { Owner, Manager };
+        new(StringComparer.OrdinalIgnoreCase) { Owner, Manager, Staff };
 
     /// <summary>
     /// Returns the canonically-cased role when <paramref name="role"/> is assignable, else null.

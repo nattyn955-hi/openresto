@@ -9,7 +9,7 @@ namespace OpenRestoApi.Tests.Integration;
 
 /// <summary>
 /// The structural guarantee behind issue #319 Phase 2: every controller action gated by
-/// <c>AuthPolicies.RequireAdmin</c>/<c>RequireOwner</c> must carry exactly one of
+/// <c>AuthPolicies.RequireAdmin</c>/<c>RequireManager</c>/<c>RequireOwner</c> must carry exactly one of
 /// <see cref="RequiresScopeAttribute"/>, <see cref="NoApiKeyAccessAttribute"/>, or
 /// <see cref="AllowAnyApiKeyAttribute"/> — on the action itself or its controller. Modeled on
 /// <c>AuditCoverageTests</c>: the floor is structural rather than a maintained list, so an admin

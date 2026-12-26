@@ -78,6 +78,7 @@ export default function AdminLocationsScreen() {
   const cardBg = colors.card;
   const mutedColor = colors.muted;
   const canDeleteLocation = useCan("delete:location");
+  const canManageLocationInfo = useCan("manage:location-info");
 
   function patchRestaurant(id: number, patch: Partial<RestaurantDto>) {
     setRestaurants((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -224,15 +225,17 @@ export default function AdminLocationsScreen() {
               {locationCountSummary(allRestaurants.length - archivedCount, archivedCount, t)}
             </ThemedText>
           </View>
-          <Button
-            size="md"
-            icon="add"
-            onPress={() => setAddingLocation(true)}
-            disabled={addingLocation}
-            accessibilityLabel={t("admin.locations.addLocation")}
-          >
-            {t("admin.locations.addLocation")}
-          </Button>
+          {canManageLocationInfo && (
+            <Button
+              size="md"
+              icon="add"
+              onPress={() => setAddingLocation(true)}
+              disabled={addingLocation}
+              accessibilityLabel={t("admin.locations.addLocation")}
+            >
+              {t("admin.locations.addLocation")}
+            </Button>
+          )}
         </View>
 
         {deletedName && (
@@ -244,7 +247,7 @@ export default function AdminLocationsScreen() {
           </View>
         )}
 
-        {addingLocation && (
+        {canManageLocationInfo && addingLocation && (
           <AddLocationForm
             value={newLocationName}
             saving={savingLocation}

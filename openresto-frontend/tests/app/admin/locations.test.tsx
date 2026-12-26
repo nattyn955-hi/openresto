@@ -120,6 +120,14 @@ describe("AdminLocationsScreen", () => {
     await waitFor(() => expect(screen.queryByText("Patched Name")).toBeTruthy());
   });
 
+  it("keeps the locations page for Staff but hides Add location", async () => {
+    signedInAs("Staff");
+    renderScreen();
+    await waitFor(() => expect(screen.getByText("1 active")).toBeTruthy());
+    expect(screen.queryByText("Add location")).toBeNull();
+    expect(screen.getByTestId("trigger-save")).toBeTruthy();
+  });
+
   it("shows add location form when Add location is pressed", async () => {
     renderScreen();
     await waitFor(() => screen.getByText("Add location"));

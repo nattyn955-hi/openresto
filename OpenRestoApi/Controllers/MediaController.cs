@@ -12,7 +12,7 @@ namespace OpenRestoApi.Controllers;
 // (media is grouped with brand/highlights/social-links in the issue's resource table).
 [ApiController]
 [Route("api/media")]
-[Authorize(Policy = AuthPolicies.RequireAdmin)]
+[Authorize(Policy = AuthPolicies.RequireManager)]
 [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
 [EnableRateLimiting("public")]
 public class MediaController(MediaService mediaService) : ControllerBase

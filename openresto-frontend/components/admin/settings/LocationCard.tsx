@@ -23,6 +23,7 @@ import { AccordionCardHeader } from "./AccordionCardHeader";
 import { styles as settingsStyles } from "./settings.styles";
 import { styles, domStyles } from "./LocationCard.styles";
 import { Icon } from "@/components/common/Icon";
+import { useCan } from "@/context/AuthContext";
 
 function StatChip({
   label,
@@ -68,6 +69,7 @@ export function LocationCard({
 }) {
   const { t } = useTranslation();
   const { primaryColor } = useAppTheme();
+  const canManageLocationInfo = useCan("manage:location-info");
 
   const [imgUploading, setImgUploading] = useState(false);
   const [imgMsg, setImgMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -178,106 +180,110 @@ export function LocationCard({
         />
       </View>
 
-      <RestaurantInfoForm
-        restaurant={restaurant}
-        onSaved={onSaved}
-        upcomingBookingsCount={upcomingBookingsCount}
-      />
-
-      <View style={[settingsStyles.secCard, { backgroundColor: cardBg, borderColor }]}>
-        <AccordionCardHeader
-          icon="image-outline"
-          title={t("admin.settings.locationCard.imageTitle")}
-          subtitle={
-            restaurant.imageUrl
-              ? t("admin.settings.locationCard.imageSet")
-              : t("admin.settings.locationCard.noImageSet")
-          }
-          expanded={imageExpanded}
-          onToggle={() => setImageExpanded((v) => !v)}
-          primaryColor={primaryColor}
-          mutedColor={mutedColor}
+      {canManageLocationInfo && (
+        <RestaurantInfoForm
+          restaurant={restaurant}
+          onSaved={onSaved}
+          upcomingBookingsCount={upcomingBookingsCount}
         />
+      )}
 
-        <AnimatedAccordion expanded={imageExpanded}>
-          <View style={[settingsStyles.secForm, { borderTopColor: borderColor }]}>
-            <View style={styles.imageRow}>
-              <View
-                style={[
-                  styles.imageFrame,
-                  { borderStyle: restaurant.imageUrl ? "solid" : "dashed", borderColor },
-                ]}
-              >
-                {restaurant.imageUrl ? (
-                  <img
-                    src={restaurant.imageUrl}
-                    alt={t("admin.settings.locationCard.imageAlt")}
-                    style={domStyles.image}
-                  />
-                ) : (
-                  <Icon name="image-outline" size="xl" color={mutedColor} />
-                )}
-              </View>
+      {canManageLocationInfo && (
+        <View style={[settingsStyles.secCard, { backgroundColor: cardBg, borderColor }]}>
+          <AccordionCardHeader
+            icon="image-outline"
+            title={t("admin.settings.locationCard.imageTitle")}
+            subtitle={
+              restaurant.imageUrl
+                ? t("admin.settings.locationCard.imageSet")
+                : t("admin.settings.locationCard.noImageSet")
+            }
+            expanded={imageExpanded}
+            onToggle={() => setImageExpanded((v) => !v)}
+            primaryColor={primaryColor}
+            mutedColor={mutedColor}
+          />
 
-              <View style={styles.imageCopy}>
-                <ThemedText style={[styles.imageHint, { color: mutedColor }]}>
-                  {t("admin.settings.locationCard.imageHint")}
-                </ThemedText>
-                <View style={styles.imageActions}>
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    icon="cloud-upload-outline"
-                    onPress={handlePickImage}
-                    disabled={imgUploading}
-                    loading={imgUploading}
-                    accessibilityLabel={
-                      restaurant.imageUrl
-                        ? t("admin.settings.locationCard.changeImageLabel", {
-                            name: restaurant.name,
-                          })
-                        : t("admin.settings.locationCard.uploadImageLabel", {
-                            name: restaurant.name,
-                          })
-                    }
-                  >
-                    {imgUploading
-                      ? t("admin.settings.locationCard.uploading")
-                      : restaurant.imageUrl
-                        ? t("admin.settings.locationCard.changeImage")
-                        : t("admin.settings.locationCard.uploadImage")}
-                  </Button>
-                  {restaurant.imageUrl && (
+          <AnimatedAccordion expanded={imageExpanded}>
+            <View style={[settingsStyles.secForm, { borderTopColor: borderColor }]}>
+              <View style={styles.imageRow}>
+                <View
+                  style={[
+                    styles.imageFrame,
+                    { borderStyle: restaurant.imageUrl ? "solid" : "dashed", borderColor },
+                  ]}
+                >
+                  {restaurant.imageUrl ? (
+                    <img
+                      src={restaurant.imageUrl}
+                      alt={t("admin.settings.locationCard.imageAlt")}
+                      style={domStyles.image}
+                    />
+                  ) : (
+                    <Icon name="image-outline" size="xl" color={mutedColor} />
+                  )}
+                </View>
+
+                <View style={styles.imageCopy}>
+                  <ThemedText style={[styles.imageHint, { color: mutedColor }]}>
+                    {t("admin.settings.locationCard.imageHint")}
+                  </ThemedText>
+                  <View style={styles.imageActions}>
                     <Button
                       variant="secondary"
-                      tone="danger"
                       size="md"
-                      icon="trash-outline"
-                      onPress={handleDeleteImage}
+                      icon="cloud-upload-outline"
+                      onPress={handlePickImage}
                       disabled={imgUploading}
-                      accessibilityLabel={t("admin.settings.locationCard.removeImageLabel", {
-                        name: restaurant.name,
-                      })}
+                      loading={imgUploading}
+                      accessibilityLabel={
+                        restaurant.imageUrl
+                          ? t("admin.settings.locationCard.changeImageLabel", {
+                              name: restaurant.name,
+                            })
+                          : t("admin.settings.locationCard.uploadImageLabel", {
+                              name: restaurant.name,
+                            })
+                      }
                     >
-                      {t("admin.settings.locationCard.remove")}
+                      {imgUploading
+                        ? t("admin.settings.locationCard.uploading")
+                        : restaurant.imageUrl
+                          ? t("admin.settings.locationCard.changeImage")
+                          : t("admin.settings.locationCard.uploadImage")}
                     </Button>
-                  )}
-                  {imgMsg && (
-                    <ThemedText
-                      style={[
-                        styles.imageMsg,
-                        { color: imgMsg.ok ? theme.colors.success : theme.colors.error },
-                      ]}
-                    >
-                      {imgMsg.text}
-                    </ThemedText>
-                  )}
+                    {restaurant.imageUrl && (
+                      <Button
+                        variant="secondary"
+                        tone="danger"
+                        size="md"
+                        icon="trash-outline"
+                        onPress={handleDeleteImage}
+                        disabled={imgUploading}
+                        accessibilityLabel={t("admin.settings.locationCard.removeImageLabel", {
+                          name: restaurant.name,
+                        })}
+                      >
+                        {t("admin.settings.locationCard.remove")}
+                      </Button>
+                    )}
+                    {imgMsg && (
+                      <ThemedText
+                        style={[
+                          styles.imageMsg,
+                          { color: imgMsg.ok ? theme.colors.success : theme.colors.error },
+                        ]}
+                      >
+                        {imgMsg.text}
+                      </ThemedText>
+                    )}
+                  </View>
                 </View>
               </View>
             </View>
-          </View>
-        </AnimatedAccordion>
-      </View>
+          </AnimatedAccordion>
+        </View>
+      )}
 
       <View style={[settingsStyles.secCard, { backgroundColor: cardBg, borderColor }]}>
         <AccordionCardHeader

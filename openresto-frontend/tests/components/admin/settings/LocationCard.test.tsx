@@ -21,6 +21,11 @@ jest.mock("@/api/admin", () => ({
   reorderSections: jest.fn(),
 }));
 
+let mockCanManageLocationInfo = true;
+jest.mock("@/context/AuthContext", () => ({
+  useCan: () => mockCanManageLocationInfo,
+}));
+
 jest.mock("@/context/BrandContext", () => {
   const brand = { primaryColor: "#0a7ea4", appName: "Open Resto" };
   return { useBrand: () => brand };
@@ -185,6 +190,7 @@ const baseProps = {
 describe("LocationCard", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCanManageLocationInfo = true;
   });
 
   it("renders restaurant name", () => {
@@ -499,6 +505,15 @@ describe("LocationCard", () => {
       fireEvent.press(screen.getByTestId("add-row-btn"));
     });
     expect(baseProps.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("hides location information and image from Staff while keeping sections", () => {
+    mockCanManageLocationInfo = false;
+    render(<LocationCard {...baseProps} />);
+    expect(screen.queryByTestId("restaurant-info-form")).toBeNull();
+    expect(screen.queryByText("Location Image")).toBeNull();
+    expect(screen.getByText("Sections & Tables")).toBeTruthy();
+    expect(screen.getByTestId("section-Indoor")).toBeTruthy();
   });
 
   it("renders Location Image section label", () => {

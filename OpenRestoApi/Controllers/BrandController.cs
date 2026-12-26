@@ -147,7 +147,7 @@ public class BrandController(
     }
 
     [HttpPatch]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Save([FromBody] BrandRequest req)
     {

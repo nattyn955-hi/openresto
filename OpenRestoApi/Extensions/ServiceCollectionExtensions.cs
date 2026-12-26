@@ -286,6 +286,8 @@ public static class ServiceCollectionExtensions
         services.AddAuthorization(options =>
         {
             options.AddPolicy(AuthPolicies.RequireAdmin, policy =>
+                policy.RequireRole(UserRoles.Owner, UserRoles.Manager, UserRoles.Staff, UserRoles.LegacyAdmin));
+            options.AddPolicy(AuthPolicies.RequireManager, policy =>
                 policy.RequireRole(UserRoles.Owner, UserRoles.Manager, UserRoles.LegacyAdmin));
             options.AddPolicy(AuthPolicies.RequireOwner, policy =>
                 policy.RequireRole(UserRoles.Owner, UserRoles.LegacyAdmin));

@@ -23,7 +23,7 @@ public class SocialLinksController(SocialLinkService socialLinkService) : Contro
     }
 
     [HttpPost]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Create([FromBody] CreateSocialLinkRequest req)
     {
@@ -32,7 +32,7 @@ public class SocialLinksController(SocialLinkService socialLinkService) : Contro
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateSocialLinkRequest req)
     {
@@ -46,7 +46,7 @@ public class SocialLinksController(SocialLinkService socialLinkService) : Contro
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Delete(int id)
     {

@@ -32,12 +32,13 @@ public class AuditRequestClassifierTests
 
     [Theory]
     [InlineData(AuthPolicies.RequireAdmin)]
+    [InlineData(AuthPolicies.RequireManager)]
     [InlineData(AuthPolicies.RequireOwner)]
-    public void RequiresAdminPolicy_RecognisesBothAdminPolicies(string policy)
+    public void RequiresAdminPolicy_RecognisesEveryAdminPolicy(string policy)
         => Assert.True(AuditRequestClassifier.RequiresAdminPolicy([new AuthorizeAttribute { Policy = policy }]));
 
     /// <summary>
-    /// A gate that does not name one of the two policies is invisible to the audit floor. The
+    /// A gate that does not name one of the admin policies is invisible to the audit floor. The
     /// coverage test asserts no controller ships one; this pins what the classifier does when it
     /// meets one.
     /// </summary>

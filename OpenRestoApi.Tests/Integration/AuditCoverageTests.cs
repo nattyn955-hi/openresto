@@ -84,7 +84,7 @@ public class AuditCoverageTests
             .ToList();
 
         Assert.True(unclassifiable.Count == 0,
-            "These mutating actions are authorized by something other than AuthPolicies.RequireAdmin/RequireOwner, "
+            "These mutating actions are authorized by something other than AuthPolicies.RequireAdmin/RequireManager/RequireOwner, "
             + "so AuditRequestClassifier cannot see them and they would go unaudited:\n  "
             + string.Join("\n  ", unclassifiable));
     }

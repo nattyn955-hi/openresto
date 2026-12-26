@@ -8,6 +8,7 @@ import type { TFunction } from "i18next";
 export const ROLES = {
   owner: "Owner",
   manager: "Manager",
+  staff: "Staff",
   /**
    * The role claim minted before multi-user support. No account carries it — only a session
    * started on an older build does — and that account is an Owner, so it grants Owner
@@ -16,7 +17,7 @@ export const ROLES = {
   legacyAdmin: "Admin",
 } as const;
 
-export const ASSIGNABLE_ROLES = [ROLES.owner, ROLES.manager] as const;
+export const ASSIGNABLE_ROLES = [ROLES.owner, ROLES.manager, ROLES.staff] as const;
 
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
@@ -27,7 +28,11 @@ export type Capability =
   | "view:audit"
   | "manage:api-keys"
   | "manage:embed"
-  | "manage:plugins";
+  | "manage:plugins"
+  | "manage:location-info"
+  | "manage:brand"
+  | "manage:email-push"
+  | "manage:native-app";
 
 const CAPABILITY_ROLES: Record<Capability, readonly string[]> = {
   "manage:users": [ROLES.owner, ROLES.legacyAdmin],
@@ -36,6 +41,10 @@ const CAPABILITY_ROLES: Record<Capability, readonly string[]> = {
   "manage:api-keys": [ROLES.owner, ROLES.legacyAdmin],
   "manage:embed": [ROLES.owner, ROLES.legacyAdmin],
   "manage:plugins": [ROLES.owner, ROLES.legacyAdmin],
+  "manage:location-info": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
+  "manage:brand": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
+  "manage:email-push": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
+  "manage:native-app": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
 };
 
 export function roleCan(role: string | null | undefined, capability: Capability): boolean {
@@ -67,6 +76,8 @@ export function roleDisplayLabel(role: string, t: TFunction): string {
       return t("common.roles.owner");
     case ROLES.manager:
       return t("common.roles.manager");
+    case ROLES.staff:
+      return t("common.roles.staff");
     default:
       return resolved;
   }

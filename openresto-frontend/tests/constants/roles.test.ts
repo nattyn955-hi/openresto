@@ -4,8 +4,8 @@ import { ASSIGNABLE_ROLES, ROLES, roleCan, roleDisplayLabel, roleLabel } from "@
 const t = i18n.getFixedT("en");
 
 describe("roles", () => {
-  it("only offers Owner and Manager for assignment", () => {
-    expect(ASSIGNABLE_ROLES).toEqual([ROLES.owner, ROLES.manager]);
+  it("offers Owner, Manager and Staff for assignment", () => {
+    expect(ASSIGNABLE_ROLES).toEqual([ROLES.owner, ROLES.manager, ROLES.staff]);
   });
 
   describe("roleCan", () => {
@@ -33,6 +33,21 @@ describe("roles", () => {
       expect(roleCan(ROLES.owner, "delete:location")).toBe(true);
       expect(roleCan(ROLES.legacyAdmin, "delete:location")).toBe(true);
       expect(roleCan(ROLES.manager, "delete:location")).toBe(false);
+    });
+
+    it("lets a Manager manage brand, email/push, native app and location information", () => {
+      expect(roleCan(ROLES.manager, "manage:brand")).toBe(true);
+      expect(roleCan(ROLES.manager, "manage:email-push")).toBe(true);
+      expect(roleCan(ROLES.manager, "manage:native-app")).toBe(true);
+      expect(roleCan(ROLES.manager, "manage:location-info")).toBe(true);
+    });
+
+    it("withholds brand, email/push, native app and location information from Staff", () => {
+      expect(roleCan(ROLES.staff, "manage:brand")).toBe(false);
+      expect(roleCan(ROLES.staff, "manage:email-push")).toBe(false);
+      expect(roleCan(ROLES.staff, "manage:native-app")).toBe(false);
+      expect(roleCan(ROLES.staff, "manage:location-info")).toBe(false);
+      expect(roleCan(ROLES.staff, "manage:users")).toBe(false);
     });
 
     it("treats the retired Admin claim as an Owner", () => {
@@ -73,6 +88,10 @@ describe("roles", () => {
 
     it("translates the Manager label", () => {
       expect(roleDisplayLabel(ROLES.manager, t)).toBe("Manager");
+    });
+
+    it("translates the Staff label", () => {
+      expect(roleDisplayLabel(ROLES.staff, t)).toBe("Staff");
     });
 
     it("resolves the legacy Admin claim to the translated Owner label", () => {

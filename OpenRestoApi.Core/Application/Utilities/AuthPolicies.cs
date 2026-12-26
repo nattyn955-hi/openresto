@@ -9,9 +9,15 @@ namespace OpenRestoApi.Core.Application.Utilities;
 /// </summary>
 public static class AuthPolicies
 {
-    /// <summary>Any signed-in admin user (Owner or Manager).</summary>
+    /// <summary>Any signed-in admin user (Owner, Manager, or Staff).</summary>
     public const string RequireAdmin = "RequireAdmin";
 
-    /// <summary>Owner-only capabilities — currently user management.</summary>
+    /// <summary>
+    /// Manager-level capabilities — Owner, Manager and the legacy Admin claim. Staff is excluded
+    /// from public location/brand/email/native-app settings while keeping the rest of the admin.
+    /// </summary>
+    public const string RequireManager = "RequireManager";
+
+    /// <summary>Owner-only capabilities — user management, API keys, audit, embed and deletion.</summary>
     public const string RequireOwner = "RequireOwner";
 }

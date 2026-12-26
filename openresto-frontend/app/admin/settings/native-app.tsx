@@ -1,9 +1,12 @@
+import { Redirect } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { SettingsPage, useSettingsPalette } from "@/components/admin/settings/SettingsPage";
 import { NativeAppReadinessCard } from "@/components/admin/settings/NativeAppReadinessCard";
 import { NativeAppClientsCard } from "@/components/admin/settings/NativeAppClientsCard";
 import { NativeAppVersionCard } from "@/components/admin/settings/NativeAppVersionCard";
 import { NativeAppSetupCard } from "@/components/admin/settings/NativeAppSetupCard";
+import PageLoader from "@/components/common/PageLoader";
+import { useAuth, useCan } from "@/context/AuthContext";
 import { useNativeAppStatus } from "@/hooks/use-native-app-status";
 
 /**
@@ -12,6 +15,16 @@ import { useNativeAppStatus } from "@/hooks/use-native-app-status";
  * client cards render from one request, so Re-check moves the whole page at once.
  */
 export default function NativeAppSettingsScreen() {
+  const { status } = useAuth();
+  const canManageNativeApp = useCan("manage:native-app");
+
+  if (status === "loading") return <PageLoader />;
+  if (!canManageNativeApp) return <Redirect href="/admin/settings/account" />;
+
+  return <NativeAppSettingsContent />;
+}
+
+function NativeAppSettingsContent() {
   const { t } = useTranslation();
   const palette = useSettingsPalette();
   const { status, loading, failed, reload } = useNativeAppStatus();

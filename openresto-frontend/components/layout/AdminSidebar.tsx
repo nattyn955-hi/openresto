@@ -98,6 +98,7 @@ function getNavSections(t: TFunction): { heading: string; items: NavItem[] }[] {
           // /admin/settings redirects here, so it owns the bare path's highlight too.
           href: "/admin/settings/brand" as const,
           match: (p: string) => p === "/admin/settings/brand" || p === "/admin/settings",
+          capability: "manage:brand" as const,
         },
         {
           id: "emailPush",
@@ -105,6 +106,7 @@ function getNavSections(t: TFunction): { heading: string; items: NavItem[] }[] {
           icon: "mail-outline" as const,
           href: "/admin/settings/email" as const,
           match: (p: string) => p === "/admin/settings/email",
+          capability: "manage:email-push" as const,
         },
         {
           id: "users",
@@ -136,6 +138,7 @@ function getNavSections(t: TFunction): { heading: string; items: NavItem[] }[] {
           icon: "phone-portrait-outline" as const,
           href: "/admin/settings/native-app" as const,
           match: (p: string) => p === "/admin/settings/native-app",
+          capability: "manage:native-app" as const,
         },
         {
           id: "account",

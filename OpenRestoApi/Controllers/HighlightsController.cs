@@ -23,7 +23,7 @@ public class HighlightsController(HighlightService highlightService) : Controlle
     }
 
     [HttpPost]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Create([FromBody] CreateHighlightRequest req)
     {
@@ -32,7 +32,7 @@ public class HighlightsController(HighlightService highlightService) : Controlle
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateHighlightRequest req)
     {
@@ -46,7 +46,7 @@ public class HighlightsController(HighlightService highlightService) : Controlle
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Brand, ApiKeyScopes.Write)]
     public async Task<IActionResult> Delete(int id)
     {

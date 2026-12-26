@@ -140,7 +140,7 @@ describe("admin settings routes", () => {
   });
 
   it("renders the brand cards", async () => {
-    renderWithProviders(<BrandSettingsScreen />);
+    renderWithProviders(<BrandSettingsScreen />, { withAuth: true });
     await waitFor(() => {
       expect(screen.getByText("Brand")).toBeTruthy();
       expect(screen.getByText("BrandSettingsCard")).toBeTruthy();
@@ -153,7 +153,7 @@ describe("admin settings routes", () => {
   });
 
   it("renders the notification cards", async () => {
-    renderWithProviders(<EmailSettingsScreen />);
+    renderWithProviders(<EmailSettingsScreen />, { withAuth: true });
     await waitFor(() => {
       expect(screen.getByText("Email & Push")).toBeTruthy();
       expect(screen.getByText("EmailSettingsCard")).toBeTruthy();
@@ -221,7 +221,7 @@ describe("admin settings routes", () => {
       failed: false,
       reload: jest.fn(),
     });
-    renderWithProviders(<NativeAppSettingsScreen />);
+    renderWithProviders(<NativeAppSettingsScreen />, { withAuth: true });
     await waitFor(() => {
       expect(screen.getByText("Native app")).toBeTruthy();
       expect(screen.getByText("NativeAppReadinessCard")).toBeTruthy();
@@ -240,7 +240,7 @@ describe("admin settings routes", () => {
       failed: false,
       reload: jest.fn(),
     });
-    renderWithProviders(<NativeAppSettingsScreen />);
+    renderWithProviders(<NativeAppSettingsScreen />, { withAuth: true });
     await waitFor(() => expect(screen.getByText("NativeAppSetupCard")).toBeTruthy());
   });
 
@@ -250,6 +250,26 @@ describe("admin settings routes", () => {
     await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith("/admin/settings/account"));
     expect(screen.queryByText("ApiKeysCard")).toBeNull();
     expect(screen.queryByText("PluginsCard")).toBeNull();
+  });
+
+  it("redirects Staff away from Brand, Email & Push and Native app", async () => {
+    asRole("Staff");
+
+    const brand = renderWithProviders(<BrandSettingsScreen />, { withAuth: true });
+    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith("/admin/settings/account"));
+    expect(screen.queryByText("BrandSettingsCard")).toBeNull();
+    brand.unmount();
+    mockRedirect.mockClear();
+
+    const email = renderWithProviders(<EmailSettingsScreen />, { withAuth: true });
+    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith("/admin/settings/account"));
+    expect(screen.queryByText("EmailSettingsCard")).toBeNull();
+    email.unmount();
+    mockRedirect.mockClear();
+
+    renderWithProviders(<NativeAppSettingsScreen />, { withAuth: true });
+    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith("/admin/settings/account"));
+    expect(screen.queryByText("NativeAppReadinessCard")).toBeNull();
   });
 
   it("redirects the legacy /admin/settings/plugins route to API & Plugins", () => {

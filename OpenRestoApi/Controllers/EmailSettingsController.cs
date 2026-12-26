@@ -15,7 +15,7 @@ namespace OpenRestoApi.Controllers;
 // integration can find out its guests are receiving nothing without touching this.
 [ApiController]
 [Route("api/admin/email-settings")]
-[Authorize(Policy = AuthPolicies.RequireAdmin)]
+[Authorize(Policy = AuthPolicies.RequireManager)]
 [NoApiKeyAccess]
 public class EmailSettingsController(EmailSettingsService emailSettings) : ControllerBase
 {

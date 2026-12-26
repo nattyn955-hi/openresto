@@ -25,11 +25,13 @@ import { NotificationsFilterBar } from "@/components/admin/notifications/Notific
 import { PAGE_SIZE, PIN_STORAGE_KEY, getTypeFilters } from "@/utils/notifications";
 import { styles } from "@/components/admin/notifications/notifications.styles";
 import { Icon } from "@/components/common/Icon";
+import { useCan } from "@/context/AuthContext";
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
   const { colors, primaryColor, isDark } = useAppTheme();
   const router = useRouter();
+  const canManagePush = useCan("manage:email-push");
   const typeFilters = getTypeFilters(t);
 
   const [restaurants, setRestaurants] = useState<{ id: number; name: string }[]>([]);
@@ -348,7 +350,7 @@ export default function NotificationsScreen() {
           onMarkAllRead={handleMarkAllRead}
         />
 
-        <PushBanner primaryColor={primaryColor} isDark={isDark} />
+        {canManagePush && <PushBanner primaryColor={primaryColor} isDark={isDark} />}
 
         <NotificationsFilterBar
           restaurants={restaurants}

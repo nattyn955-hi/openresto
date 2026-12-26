@@ -90,6 +90,7 @@ public class AdminController(AdminService adminService) : ControllerBase
         => await _adminService.PurgeBookingAsync(id) ? NoContent() : NotFound();
 
     [HttpPost("restaurants")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Locations, ApiKeyScopes.Write)]
     public async Task<IActionResult> CreateRestaurant([FromBody] CreateRestaurantRequest req)
     {

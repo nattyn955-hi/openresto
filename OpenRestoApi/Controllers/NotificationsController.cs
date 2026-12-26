@@ -84,6 +84,7 @@ public class NotificationsController(INotificationService notificationService) :
     /// Returns 204 if VAPID is not configured (push disabled).
     /// </summary>
     [HttpGet("push/vapid-public-key")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     public IActionResult GetVapidPublicKey()
     {
         string? key = _notifications.GetVapidPublicKey();
@@ -102,6 +103,7 @@ public class NotificationsController(INotificationService notificationService) :
     /// running the previous frontend build keeps working against a deployed backend.
     /// </remarks>
     [HttpPost("push/subscribe")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     public async Task<IActionResult> Subscribe([FromBody] PushSubscribeRequest request)
     {
         await _notifications.SubscribeAsync(request);
@@ -114,6 +116,7 @@ public class NotificationsController(INotificationService notificationService) :
     /// Body: "https://fcm.googleapis.com/..."
     /// </summary>
     [HttpDelete("push/subscribe")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     public async Task<IActionResult> Unsubscribe([FromBody] string endpoint)
     {
         await _notifications.UnsubscribeAsync(endpoint);
