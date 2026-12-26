@@ -59,7 +59,7 @@ public static class EmailTemplateBuilder
             <tr><td style="padding:0;text-align:center;background-color:#ffffff;">
               <img src="{WebUtility.HtmlEncode(imageUrl)}" alt="{WebUtility.HtmlEncode(altText)}"
                    width="520"
-                   style="width:100%;max-width:520px;height:200px;object-fit:cover;display:block;">
+                   style="width:100%;max-width:520px;height:auto;object-fit:contain;display:block;">
               <div style="padding:24px 40px 20px;">
                 <h1 style="margin:0;font-size:24px;font-weight:700;color:#111827;">{WebUtility.HtmlEncode(title)}</h1>
                 {subtitleHtml}
