@@ -79,6 +79,7 @@ export default function AdminLocationsScreen() {
   const mutedColor = colors.muted;
   const canDeleteLocation = useCan("delete:location");
   const canManageLocationInfo = useCan("manage:location-info");
+  const canManageLocationStructure = useCan("manage:location-structure");
 
   function patchRestaurant(id: number, patch: Partial<RestaurantDto>) {
     setRestaurants((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -469,15 +470,17 @@ export default function AdminLocationsScreen() {
               mutedColor={mutedColor}
               cardBg={cardBg}
             />
-            <View style={[styles.secCard, { backgroundColor: cardBg, borderColor }]}>
-              <ArchiveLocationRow
-                name={selectedRestaurant.name}
-                upcomingBookingsCount={selectedSummary?.upcomingBookingsCount ?? 0}
-                archiving={archiving}
-                failed={archiveFailed}
-                onArchive={() => handleSetArchived(selectedRestaurant.id, true)}
-              />
-            </View>
+            {canManageLocationStructure && (
+              <View style={[styles.secCard, { backgroundColor: cardBg, borderColor }]}>
+                <ArchiveLocationRow
+                  name={selectedRestaurant.name}
+                  upcomingBookingsCount={selectedSummary?.upcomingBookingsCount ?? 0}
+                  archiving={archiving}
+                  failed={archiveFailed}
+                  onArchive={() => handleSetArchived(selectedRestaurant.id, true)}
+                />
+              </View>
+            )}
           </View>
         ) : null}
         <View style={{ height: dragSpacerHeight }} />

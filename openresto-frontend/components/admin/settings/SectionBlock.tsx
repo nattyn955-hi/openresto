@@ -27,6 +27,7 @@ import { styles as settingsStyles } from "./settings.styles";
 import { styles } from "./SectionBlock.styles";
 import Select from "@/components/common/Select";
 import { Icon } from "@/components/common/Icon";
+import { useCan } from "@/context/AuthContext";
 
 /**
  * Combined-seats window the server accepts for a member set: more than the largest member (else
@@ -85,6 +86,7 @@ export function SectionBlock({
 }) {
   const { t } = useTranslation();
   const { primaryColor, colors } = useAppTheme();
+  const canManageLocationStructure = useCan("manage:location-structure");
   const surface2 = isDark ? "#252729" : "#f9fafb";
   const cardBg = colors.card;
   const totalSeats = section.tables.reduce((s, tbl) => s + tbl.seats, 0);
@@ -472,22 +474,24 @@ export function SectionBlock({
             </Pressable>
           ))}
 
-          <View style={styles.addTableRow}>
-            <AddRow
-              label={t("admin.settings.sectionBlock.addTable")}
-              placeholder={t("admin.settings.sectionBlock.addTablePlaceholder")}
-              extraPlaceholder={t("admin.settings.sectionBlock.seatsPlaceholder")}
-              extraOptions={buildSeatOptions()}
-              onAdd={async (name, extra) => {
-                const seats = parseInt(extra ?? "2", 10);
-                const result = await addTable(restaurantId, section.id, {
-                  name,
-                  seats: isNaN(seats) ? 2 : seats,
-                });
-                if (result) onTableAdded(result);
-              }}
-            />
-          </View>
+          {canManageLocationStructure && (
+            <View style={styles.addTableRow}>
+              <AddRow
+                label={t("admin.settings.sectionBlock.addTable")}
+                placeholder={t("admin.settings.sectionBlock.addTablePlaceholder")}
+                extraPlaceholder={t("admin.settings.sectionBlock.seatsPlaceholder")}
+                extraOptions={buildSeatOptions()}
+                onAdd={async (name, extra) => {
+                  const seats = parseInt(extra ?? "2", 10);
+                  const result = await addTable(restaurantId, section.id, {
+                    name,
+                    seats: isNaN(seats) ? 2 : seats,
+                  });
+                  if (result) onTableAdded(result);
+                }}
+              />
+            </View>
+          )}
         </>
       )}
     </View>

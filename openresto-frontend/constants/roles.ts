@@ -30,6 +30,7 @@ export type Capability =
   | "manage:embed"
   | "manage:plugins"
   | "manage:location-info"
+  | "manage:location-structure"
   | "manage:brand"
   | "manage:email-push"
   | "manage:native-app";
@@ -42,6 +43,7 @@ const CAPABILITY_ROLES: Record<Capability, readonly string[]> = {
   "manage:embed": [ROLES.owner, ROLES.legacyAdmin],
   "manage:plugins": [ROLES.owner, ROLES.legacyAdmin],
   "manage:location-info": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
+  "manage:location-structure": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
   "manage:brand": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
   "manage:email-push": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],
   "manage:native-app": [ROLES.owner, ROLES.manager, ROLES.legacyAdmin],

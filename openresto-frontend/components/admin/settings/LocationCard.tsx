@@ -70,6 +70,7 @@ export function LocationCard({
   const { t } = useTranslation();
   const { primaryColor } = useAppTheme();
   const canManageLocationInfo = useCan("manage:location-info");
+  const canManageLocationStructure = useCan("manage:location-structure");
 
   const [imgUploading, setImgUploading] = useState(false);
   const [imgMsg, setImgMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -390,19 +391,21 @@ export function LocationCard({
               )}
             </View>
 
-            <View style={styles.addSectionRow}>
-              <AddRow
-                label={t("admin.settings.locationCard.addSection")}
-                placeholder={t("admin.settings.locationCard.addSectionPlaceholder")}
-                onAdd={async (name) => {
-                  const result = await addSection(restaurant.id, name);
-                  if (result)
-                    onSaved({
-                      sections: [...restaurant.sections, { ...result, tables: [] }],
-                    });
-                }}
-              />
-            </View>
+            {canManageLocationStructure && (
+              <View style={styles.addSectionRow}>
+                <AddRow
+                  label={t("admin.settings.locationCard.addSection")}
+                  placeholder={t("admin.settings.locationCard.addSectionPlaceholder")}
+                  onAdd={async (name) => {
+                    const result = await addSection(restaurant.id, name);
+                    if (result)
+                      onSaved({
+                        sections: [...restaurant.sections, { ...result, tables: [] }],
+                      });
+                  }}
+                />
+              </View>
+            )}
           </View>
         </AnimatedAccordion>
       </View>

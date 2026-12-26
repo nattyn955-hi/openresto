@@ -16,6 +16,7 @@ import { ButtonRow } from "@/components/common/ButtonRow";
 import { RowTextButton } from "@/components/common/RowTextButton";
 import { DragHandle } from "./DragHandle";
 import { Icon } from "@/components/common/Icon";
+import { useCan } from "@/context/AuthContext";
 
 /**
  * Group membership context for a table row (#273). When present, the row renders inside a
@@ -87,6 +88,7 @@ export function TableRow({
   onCancelKeyboardDrag?: () => void;
 }) {
   const { t } = useTranslation();
+  const canManageLocationStructure = useCan("manage:location-structure");
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(table.name ?? "");
   const [draftSeats, setDraftSeats] = useState(table.seats);
@@ -302,7 +304,7 @@ export function TableRow({
         {/* Trailing actions: every one is a named pill. The admin runs on tablets, often for
             staff who do not use the app daily, so a bare glyph is not enough of a label. */}
         <View style={styles.rowActions}>
-          {onDragStart && onMoveByKeyboard && (
+          {canManageLocationStructure && onDragStart && onMoveByKeyboard && (
             <DragHandle
               testID={`table-drag-handle-${table.id}`}
               disabled={moveDisabled}
@@ -316,7 +318,7 @@ export function TableRow({
               accessibilityHint={t("admin.settings.tableRow.reorderHint")}
             />
           )}
-          {!group && (
+          {canManageLocationStructure && !group && (
             <RowTextButton
               testID={`table-link-btn-${table.id}`}
               label={t("admin.settings.tableRow.combine")}
@@ -326,27 +328,31 @@ export function TableRow({
               accessibilityLabel={t("admin.settings.tableRow.combineLabel", { name: tableName })}
             />
           )}
-          <RowTextButton
-            testID={`table-edit-btn-${table.id}`}
-            label={t("admin.settings.tableRow.edit")}
-            icon="pencil-outline"
-            color={mutedColor}
-            onPress={() => {
-              setDraftName(table.name ?? "");
-              setDraftSeats(table.seats);
-              setDraftWalkInOnly(!!table.walkInOnly);
-              setEditing(true);
-            }}
-            accessibilityLabel={t("admin.settings.tableRow.editLabel", { name: tableName })}
-          />
-          <RowTextButton
-            testID={`table-delete-btn-${table.id}`}
-            label={t("admin.settings.tableRow.delete")}
-            icon="trash-outline"
-            color={theme.colors.error}
-            onPress={startDelete}
-            accessibilityLabel={t("admin.settings.tableRow.deleteLabel", { name: tableName })}
-          />
+          {canManageLocationStructure && (
+            <>
+              <RowTextButton
+                testID={`table-edit-btn-${table.id}`}
+                label={t("admin.settings.tableRow.edit")}
+                icon="pencil-outline"
+                color={mutedColor}
+                onPress={() => {
+                  setDraftName(table.name ?? "");
+                  setDraftSeats(table.seats);
+                  setDraftWalkInOnly(!!table.walkInOnly);
+                  setEditing(true);
+                }}
+                accessibilityLabel={t("admin.settings.tableRow.editLabel", { name: tableName })}
+              />
+              <RowTextButton
+                testID={`table-delete-btn-${table.id}`}
+                label={t("admin.settings.tableRow.delete")}
+                icon="trash-outline"
+                color={theme.colors.error}
+                onPress={startDelete}
+                accessibilityLabel={t("admin.settings.tableRow.deleteLabel", { name: tableName })}
+              />
+            </>
+          )}
         </View>
       </View>
     );

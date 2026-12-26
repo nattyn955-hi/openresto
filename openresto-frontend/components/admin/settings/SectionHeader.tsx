@@ -10,6 +10,7 @@ import { theme } from "@/theme/theme";
 import { updateSection, type SectionDto } from "@/api/restaurants";
 import { styles as settingsStyles } from "./settings.styles";
 import { styles } from "./SectionBlock.styles";
+import { useCan } from "@/context/AuthContext";
 
 export function SectionHeader({
   section,
@@ -49,6 +50,7 @@ export function SectionHeader({
   onStartDelete: () => void;
 }) {
   const { t } = useTranslation();
+  const canManageLocationStructure = useCan("manage:location-structure");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(section.name);
   const [saving, setSaving] = useState(false);
@@ -123,44 +125,48 @@ export function SectionHeader({
           </>
         ) : (
           <>
-            <DragHandle
-              testID="section-drag-handle"
-              disabled={moveDisabled}
-              dragging={dragging}
-              onDragStart={onDragStart}
-              onMoveByKeyboard={onMoveByKeyboard}
-              onToggleKeyboardDrag={onToggleKeyboardDrag}
-              onCancelKeyboardDrag={onCancelKeyboardDrag}
-              tooltip={t("admin.settings.sectionBlock.reorder")}
-              accessibilityLabel={t("admin.settings.sectionBlock.reorderLabel", {
-                name: section.name,
-              })}
-              accessibilityHint={t("admin.settings.sectionBlock.reorderHint")}
-            />
-            <RowTextButton
-              testID="section-edit-btn"
-              label={t("admin.settings.sectionBlock.edit")}
-              icon="pencil-outline"
-              color={primaryColor}
-              onPress={() => {
-                setDraft(section.name);
-                setEditing(true);
-              }}
-              accessibilityLabel={t("admin.settings.sectionBlock.renameLabel", {
-                name: section.name,
-              })}
-            />
-            <RowTextButton
-              testID="section-delete-btn"
-              label={t("admin.settings.sectionBlock.delete")}
-              icon="trash-outline"
-              color={theme.colors.error}
-              disabled={deleteConfirmOpen}
-              onPress={onStartDelete}
-              accessibilityLabel={t("admin.settings.sectionBlock.deleteSectionLabel", {
-                name: section.name,
-              })}
-            />
+            {canManageLocationStructure && (
+              <>
+                <DragHandle
+                  testID="section-drag-handle"
+                  disabled={moveDisabled}
+                  dragging={dragging}
+                  onDragStart={onDragStart}
+                  onMoveByKeyboard={onMoveByKeyboard}
+                  onToggleKeyboardDrag={onToggleKeyboardDrag}
+                  onCancelKeyboardDrag={onCancelKeyboardDrag}
+                  tooltip={t("admin.settings.sectionBlock.reorder")}
+                  accessibilityLabel={t("admin.settings.sectionBlock.reorderLabel", {
+                    name: section.name,
+                  })}
+                  accessibilityHint={t("admin.settings.sectionBlock.reorderHint")}
+                />
+                <RowTextButton
+                  testID="section-edit-btn"
+                  label={t("admin.settings.sectionBlock.edit")}
+                  icon="pencil-outline"
+                  color={primaryColor}
+                  onPress={() => {
+                    setDraft(section.name);
+                    setEditing(true);
+                  }}
+                  accessibilityLabel={t("admin.settings.sectionBlock.renameLabel", {
+                    name: section.name,
+                  })}
+                />
+                <RowTextButton
+                  testID="section-delete-btn"
+                  label={t("admin.settings.sectionBlock.delete")}
+                  icon="trash-outline"
+                  color={theme.colors.error}
+                  disabled={deleteConfirmOpen}
+                  onPress={onStartDelete}
+                  accessibilityLabel={t("admin.settings.sectionBlock.deleteSectionLabel", {
+                    name: section.name,
+                  })}
+                />
+              </>
+            )}
           </>
         )}
       </View>
