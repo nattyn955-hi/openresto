@@ -104,6 +104,7 @@ public class AdminController(AdminService adminService) : ControllerBase
     }
 
     [HttpPatch("restaurants/{id}")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Locations, ApiKeyScopes.Write)]
     public async Task<IActionResult> PatchRestaurant(int id, [FromBody] AdminRestaurantPatchRequest req)
     {
@@ -176,6 +177,7 @@ public class AdminController(AdminService adminService) : ControllerBase
     }
 
     [HttpPatch("restaurants/{id}/sections/reorder")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> ReorderSections(int id, [FromBody] ReorderSectionsRequest req)
     {
@@ -189,6 +191,7 @@ public class AdminController(AdminService adminService) : ControllerBase
     }
 
     [HttpPatch("sections/{sectionId}/tables/reorder")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> ReorderTables(int sectionId, [FromBody] ReorderTablesRequest req)
     {

@@ -49,6 +49,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     // ── Sections ────────────────────────────────────────────────────────────
 
     [HttpPost("{id}/sections")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> AddSection(int id, CreateSectionRequest req)
@@ -58,6 +59,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpPut("{id}/sections/{sectionId}")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> UpdateSection(int id, int sectionId, UpdateSectionRequest req)
@@ -67,6 +69,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpDelete("{id}/sections/{sectionId}")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> DeleteSection(int id, int sectionId)
@@ -88,6 +91,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     // ── Tables ──────────────────────────────────────────────────────────────
 
     [HttpPost("{id}/sections/{sectionId}/tables")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> AddTable(int id, int sectionId, CreateTableRequest req)
@@ -97,6 +101,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpPut("{id}/sections/{sectionId}/tables/{tableId}")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> UpdateTable(int id, int sectionId, int tableId, UpdateTableRequest req)
@@ -106,6 +111,7 @@ public class RestaurantsController(RestaurantManagementService service) : Contro
     }
 
     [HttpDelete("{id}/sections/{sectionId}/tables/{tableId}")]
+    [Authorize(Policy = AuthPolicies.RequireManager)]
     [Authorize(Policy = AuthPolicies.RequireAdmin)]
     [RequiresScope(ApiKeyScopes.Tables, ApiKeyScopes.Write)]
     public async Task<IActionResult> DeleteTable(int id, int sectionId, int tableId)
